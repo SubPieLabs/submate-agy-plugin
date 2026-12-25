@@ -434,4 +434,147 @@ export class HubV2AgentClient {
       throw err;
     }
   }
+
+  /**
+   * Submit a member temporary quota borrow request (`POST /api/v2/agent/quota-requests`).
+   * Passes strict Zero-PII `outbound-auditor` BEFORE sending so raw emails/IPs in `reason` fail closed locally.
+   */
+  async requestQuotaBorrow({
+    bucketId,
+    requestedPpm,
+    reason = "temporary_burst",
+    activeEmail = "",
+    activeBlindId = "",
+    timeoutMs = this.requestTimeoutMs,
+  } = {}) {
+    const { config, privateKeyPem } = this._requireBoundState();
+    const ctx = evaluateAccountContext({ config, activeEmail, activeBlindId });
+    if (ctx.mode === "personal_bypass") {
+      return {
+        ok: true,
+        mode: "personal_bypass",
+        networkBytesSent: 0,
+      };
+    }
+
+    const cleanBucket = String(bucketId || "").trim().toLowerCase();
+    if (!["3p-5h", "3p-weekly", "gemini-5h", "gemini-weekly"].includes(cleanBucket)) {
+      throw new Error("bucketId must be one of: 3p-5h, 3p-weekly, gemini-5h, gemini-weekly");
+    }
+    const cleanPpm = Number(requestedPpm);
+    if (!Number.isInteger(cleanPpm) || cleanPpm < 10_000 || cleanPpm > 500_000) {
+      throw new Error("requestedPpm must be an integer between 10000 (1%) and 500000 (50%)");
+    }
+    const cleanReason = String(reason || "temporary_burst").trim().slice(0, 160) || "temporary_burst";
+
+    this._auditOutboundRequest({
+      headers: {
+        "X-SubCon-Device-Id": config.device_id,
+        ...(config.tenant_id ? { "X-Hub-Tenant-Id": config.tenant_id } : {}),
+      },
+      body: { car_id: config.car_id, account_blind_id: config.account_blind_id, reason: cleanReason },
+      allowTicketField: false,
+    });
+
+    const safeCarId = validateCarId(config.car_id);
+    const safeBlindId = validateHex64(config.account_blind_id, "account_blind_id");
+    const safeDeviceId = validateDeviceId(config.device_id);
+    const safeTenantId = validateTenantId(config.tenant_id || "", { allowEmpty: true });
+
+    const payload = {
+      car_id: safeCarId,
+      account_blind_id: safeBlindId,
+      bucket_id: cleanBucket,
+      requested_ppm: cleanPpm,
+      reason: cleanReason,
+    };
+    const rawBody = Buffer.from(JSON.stringify(payload), "utf8");
+    const safeHub = validateHubUrl(config.hub_url, { allowLocalHttp: Boolean(config.allow_local_http) });
+    const pathAndQuery = "/api/v2/agent/quota-requests";
+    const authHeaders = signV2AgentRequest({
+      privateKeyPem,
+      method: "POST",
+      pathAndQuery,
+      deviceId: safeDeviceId,
+      timestampMs: this.clockMs(),
+      rawBody,
+    });
+    const headers = {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      ...authHeaders,
+    };
+    if (safeTenantId) {
+      headers["X-Hub-Tenant-Id"] = safeTenantId;
+    }
+
+    this._auditOutboundRequest({ headers, body: payload, allowTicketField: false });
+
+    try {
+      const res = await this._fetchJson(`${safeHub}${pathAndQuery}`, {
+        method: "POST",
+        headers,
+        rawBody,
+        timeoutMs,
+      });
+      return { ok: true, mode: "family_bound", ...res };
+    } catch (err) {
+      this._markRevokedIfNeeded(config, err);
+      throw err;
+    }
+  }
+
+  /**
+   * List this seat's current-window quota borrow requests (`GET /api/v2/agent/quota-requests`).
+   */
+  async listQuotaRequests({ bucketId = "", activeEmail = "", activeBlindId = "", timeoutMs = this.requestTimeoutMs } = {}) {
+    const { config, privateKeyPem } = this._requireBoundState();
+    const ctx = evaluateAccountContext({ config, activeEmail, activeBlindId });
+    if (ctx.mode === "personal_bypass") {
+      return { ok: true, mode: "personal_bypass", networkBytesSent: 0, requests: [] };
+    }
+
+    const cleanBucket = String(bucketId || "").trim().toLowerCase();
+    if (cleanBucket && !["3p-5h", "3p-weekly", "gemini-5h", "gemini-weekly"].includes(cleanBucket)) {
+      throw new Error("bucketId must be one of: 3p-5h, 3p-weekly, gemini-5h, gemini-weekly");
+    }
+
+    const safeHub = validateHubUrl(config.hub_url, { allowLocalHttp: Boolean(config.allow_local_http) });
+    const safeCarId = validateCarId(config.car_id);
+    const safeBlindId = validateHex64(config.account_blind_id, "account_blind_id");
+    const safeDeviceId = validateDeviceId(config.device_id);
+    const safeTenantId = validateTenantId(config.tenant_id || "", { allowEmpty: true });
+
+    const query = {
+      car_id: safeCarId,
+      account_blind_id: safeBlindId,
+      ...(cleanBucket ? { bucket_id: cleanBucket } : {}),
+    };
+    let pathAndQuery = `/api/v2/agent/quota-requests?car_id=${encodeURIComponent(safeCarId)}&account_blind_id=${encodeURIComponent(safeBlindId)}`;
+    if (cleanBucket) {
+      pathAndQuery += `&bucket_id=${encodeURIComponent(cleanBucket)}`;
+    }
+    const authHeaders = signV2AgentRequest({
+      privateKeyPem,
+      method: "GET",
+      pathAndQuery,
+      deviceId: safeDeviceId,
+      timestampMs: this.clockMs(),
+      rawBody: Buffer.alloc(0),
+    });
+    const headers = { Accept: "application/json", ...authHeaders };
+    if (safeTenantId) {
+      headers["X-Hub-Tenant-Id"] = safeTenantId;
+    }
+
+    this._auditOutboundRequest({ query, headers, body: null, allowTicketField: false });
+
+    try {
+      const res = await this._fetchJson(`${safeHub}${pathAndQuery}`, { method: "GET", headers, timeoutMs });
+      return { ok: true, mode: "family_bound", ...res };
+    } catch (err) {
+      this._markRevokedIfNeeded(config, err);
+      throw err;
+    }
+  }
 }

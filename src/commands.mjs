@@ -21,6 +21,24 @@ function formatPct(ppm) {
   return `${Math.round(ppm / 10_000)}%`;
 }
 
+export function formatMicroUsd(microUsd) {
+  const n = Math.max(0, Math.trunc(Number(microUsd) || 0));
+  const cents = Math.trunc(n / 10_000);
+  return `$${Math.trunc(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+}
+
+export function parseBorrowPercentToPpm(rawPct) {
+  const cleaned = String(rawPct || "").trim().replace(/%$/, "");
+  if (!/^\d{1,2}$/.test(cleaned)) {
+    throw new Error("Borrow percent must be an integer between 1 and 50 (e.g. 10 or 10%)");
+  }
+  const pct = Number(cleaned);
+  if (pct < 1 || pct > 50) {
+    throw new Error("Borrow percent must be between 1% and 50% (10000..500000 ppm)");
+  }
+  return pct * 10_000;
+}
+
 function renderProgressBar(usedPpm, ceilingPpm, width = 10) {
   const denom = ceilingPpm > 0 ? ceilingPpm : 1_000_000;
   const ratio = Math.max(0, Math.min(1, usedPpm / denom));
@@ -58,12 +76,13 @@ export function formatFcStatus({ config, activeEmail = "", activeBlindId = "" })
   for (const b of budgets) {
     const lbl = BUCKET_SHORT_LABELS[b.bucket_id] || b.bucket_id;
     const bar = renderProgressBar(b.used_estimated_ppm || 0, b.effective_ceiling_ppm || 0);
+    const extraTag = (b.approved_extra_ppm || 0) > 0 ? ` (+${formatPct(b.approved_extra_ppm)} 临额)` : "";
     const lockTag = b.hard_locked ? " [LOCKED]" : b.tail_release_active ? " [TAIL]" : b.elastic_frozen ? " [FROZEN]" : "";
     const poolRem = b.official_remaining_ppm !== null && b.official_remaining_ppm !== undefined
       ? ` · 池余 ${formatPct(b.official_remaining_ppm)}`
       : "";
     lines.push(
-      `  ${lbl.padEnd(7)} ${bar} 已用 ${formatPct(b.used_estimated_ppm)} / 上限 ${formatPct(b.effective_ceiling_ppm)}${poolRem}${lockTag}`,
+      `  ${lbl.padEnd(7)} ${bar} 已用 ${formatPct(b.used_estimated_ppm)} / 上限 ${formatPct(b.effective_ceiling_ppm)}${extraTag}${poolRem}${lockTag}`,
     );
   }
 
@@ -81,9 +100,24 @@ export function formatFcStatus({ config, activeEmail = "", activeBlindId = "" })
 export function formatFcHelp() {
   return [
     `SubMate AGY (/fc · v${PLUGIN_VERSION} · Zero-Token Commands)`,
-    "  /fc or /fc status   查看当前车队席位、4 池配额与 personal_bypass 状态",
-    "  /fc doctor          运行本机健康体检（Node / 隐私审计器 / Ed25519 密钥 / Hub 握手）",
-    "  /fc help            显示本帮助说明（0 模型 Token 消耗）",
+    "  /fc or /fc status                   查看当前车队席位、4 池配额、临额与 personal_bypass 状态",
+    "  /fc borrow <bucket> <pct> [reason]  向团长申请当窗临时借额（1~50%，换窗自动清零，零 PII）",
+    "  /fc doctor                          运行本机健康体检（Node / 隐私审计器 / Ed25519 密钥 / Hub 握手）",
+    "  /fc help                            显示本帮助说明（0 模型 Token 消耗）",
+  ].join("\n");
+}
+
+export function formatBorrowReceipt(res) {
+  if (res?.mode === "personal_bypass") {
+    return "SubMate AGY (/fc borrow): [personal_bypass] 当前使用个人账号，无需向车队借额（外发 0 字节）。";
+  }
+  const req = res?.request || {};
+  const lbl = BUCKET_SHORT_LABELS[req.bucket_id] || req.bucket_id || "--";
+  return [
+    `SubMate AGY (/fc borrow) · 借额申请已提交 [${req.status || "pending"}]`,
+    `• 单号：${req.request_id || "--"} · 池子：${lbl} · 申请：+${formatPct(req.requested_ppm)}`,
+    `• 参考成本锚点：${formatMicroUsd(req.estimated_cost_micro_usd)}（按车队满池校准基准纯整数折算）`,
+    "• 生效说明：团长在工作台批准后生效，且在当前窗口结束后自动清零（不跨窗累积）。",
   ].join("\n");
 }
 

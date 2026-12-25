@@ -13,7 +13,7 @@
  *     `<= 1200ms`, and wrap execution in a hard overall deadline (`<= 2800ms`, well inside `hooks.json` 5s).
  */
 import { HubV2AgentClient } from "./client.mjs";
-import { formatFcHelp, formatFcStatus, runFcDoctor } from "./commands.mjs";
+import { formatBorrowReceipt, formatFcHelp, formatFcStatus, parseBorrowPercentToPpm, runFcDoctor } from "./commands.mjs";
 import { evaluateLocalGuardrail } from "./guard.mjs";
 import { classifyModelToBucketGroup, probeLocalLanguageServer, resolveEnvLsConnection } from "./ls-probe.mjs";
 import { evaluateAccountContext } from "./personal-guard.mjs";
@@ -170,6 +170,28 @@ async function handleHookEventInner({
   if (cleanEvent === "PreInvocation") {
     const invocationNum = Number(input.invocationNum || 0);
     const userText = String(input.lastUserInput || "").trim();
+    const borrowMatch = invocationNum === 0 ? /^\/fc\s+borrow\s+([a-z0-9-]+)\s+(\d{1,2}%?)(?:\s+(.+))?$/i.exec(userText) : null;
+    if (borrowMatch) {
+      let msg;
+      try {
+        const requestedPpm = parseBorrowPercentToPpm(borrowMatch[2]);
+        const res = await client.requestQuotaBorrow({
+          bucketId: borrowMatch[1],
+          requestedPpm,
+          reason: (borrowMatch[3] || "temporary_burst").trim(),
+          activeEmail,
+          activeBlindId,
+          timeoutMs: hubTimeoutMs,
+        });
+        msg = formatBorrowReceipt(res);
+      } catch (err) {
+        msg = `SubMate AGY (/fc borrow) 提交失败：${err?.message || "unknown_error"}`;
+      }
+      return {
+        injectSteps: [{ errorMessage: { userMessage: msg } }],
+        terminationBehavior: "terminate",
+      };
+    }
     if (invocationNum === 0 && /^\/fc(?:\s+(?:status|doctor|help))?$/i.test(userText)) {
       let msg;
       if (/\bhelp\b/i.test(userText)) {

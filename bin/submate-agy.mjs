@@ -13,7 +13,7 @@
  */
 import { parseArgs as nodeParseArgs } from "node:util";
 import { HubV2AgentClient, PLUGIN_VERSION } from "../src/client.mjs";
-import { checkNodeVersion, formatFcStatus, runFcDoctor } from "../src/commands.mjs";
+import { checkNodeVersion, formatBorrowReceipt, formatFcStatus, parseBorrowPercentToPpm, runFcDoctor } from "../src/commands.mjs";
 import { evaluateLocalGuardrail } from "../src/guard.mjs";
 
 const CLI_OPTIONS = {
@@ -58,7 +58,8 @@ function printHelp() {
       "  submate-agy budget [--active-email EMAIL] [--json]",
       "  submate-agy sync [--buckets-json JSON] [--integrity ok] [--active-email EMAIL] [--json]",
       "  submate-agy guard [--bucket 3p-5h] [--active-email EMAIL] [--json]",
-      "  submate-agy fc [status|doctor|guard] [--refresh] [--active-email EMAIL] [--json]",
+      "  submate-agy fc [status|doctor|guard|borrow|requests] [--refresh] [--active-email EMAIL] [--json]",
+      "  submate-agy fc borrow <3p-5h|3p-weekly|gemini-5h|gemini-weekly> <1..50%> [reason]",
       "  submate-agy doctor [--active-email EMAIL] [--json]",
       "  submate-agy logout",
       "",
@@ -178,6 +179,34 @@ async function main() {
       });
       console.log(asJson ? JSON.stringify(res, null, 2) : res.message);
       return res.exitCode;
+    }
+    if (sub === "borrow") {
+      const bucketId = positionals[2] || "";
+      const rawPct = positionals[3] || "";
+      const reason = positionals.slice(4).join(" ").trim() || "temporary_burst";
+      if (!bucketId || !rawPct) {
+        console.error("Usage: submate-agy fc borrow <3p-5h|3p-weekly|gemini-5h|gemini-weekly> <1..50%> [reason]");
+        return 1;
+      }
+      const requestedPpm = parseBorrowPercentToPpm(rawPct);
+      const res = await client.requestQuotaBorrow({
+        bucketId,
+        requestedPpm,
+        reason,
+        activeEmail,
+        activeBlindId,
+      });
+      console.log(asJson ? JSON.stringify(res, null, 2) : formatBorrowReceipt(res));
+      return 0;
+    }
+    if (sub === "requests") {
+      const res = await client.listQuotaRequests({
+        bucketId: typeof flags.bucket === "string" ? flags.bucket : "",
+        activeEmail,
+        activeBlindId,
+      });
+      console.log(JSON.stringify(res, null, 2));
+      return 0;
     }
     if (flags.refresh && client.store.exists()) {
       await client.fetchBudget({ activeEmail, activeBlindId });

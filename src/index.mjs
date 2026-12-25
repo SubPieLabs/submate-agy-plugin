@@ -2,7 +2,15 @@
  * Public ESM entrypoint for `submate-agy-plugin` (MIT License, zero external runtime dependencies).
  */
 export { HubClientError, HubV2AgentClient, MAX_HUB_RESPONSE_BYTES, PLUGIN_VERSION } from "./client.mjs";
-export { checkNodeVersion, formatFcHelp, formatFcStatus, runFcDoctor } from "./commands.mjs";
+export {
+  checkNodeVersion,
+  formatBorrowReceipt,
+  formatFcHelp,
+  formatFcStatus,
+  formatMicroUsd,
+  parseBorrowPercentToPpm,
+  runFcDoctor,
+} from "./commands.mjs";
 export {
   EMPTY_BODY_SHA256_HEX,
   SIG_SCHEME_V2,

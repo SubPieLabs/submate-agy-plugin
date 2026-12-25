@@ -230,6 +230,47 @@ test("Real Cross-Language E2E: Node submate-agy-plugin <-> Python SubCon-Hub v2 
     assert.match(statusOut, /car-e2e-01/);
     assert.match(statusOut, /JP-Tokyo \(OK\)/);
 
+    // 6b. Real Cross-Language `fc borrow` -> organizer paid_addon approve -> `fc status` reflects approved_extra_ppm!
+    // Pin Seat #1 to a realistic 5-seat fixed policy (20% allocated / 35% burst) so headroom > 0 for temporary borrow.
+    const pinPol = await adminApi(baseUrl, "POST", "/api/v2/cars/car-e2e-01/policies", {
+      policies: [
+        {
+          seat_number: 1,
+          bucket_id: "3p-5h",
+          allocation_mode: "fixed",
+          allocated_ppm: 200_000,
+          burst_max_ppm: 350_000,
+          elastic_freeze_floor_ppm: 200_000,
+          hard_block_enabled: true,
+        },
+      ],
+    });
+    assert.equal(pinPol.status, 200);
+    const borrowOut = execFileSync(
+      process.execPath,
+      [cliPath, "fc", "borrow", "3p-5h", "10", "release-sprint", "--state-dir", stateDir1, "--json"],
+      { encoding: "utf8" },
+    );
+    const borrowJson = JSON.parse(borrowOut);
+    assert.equal(borrowJson.ok, true);
+    assert.equal(borrowJson.request.requested_ppm, 100_000);
+    assert.equal(borrowJson.request.estimated_cost_micro_usd, 20_000_000);
+    const decideRes = await adminApi(
+      baseUrl,
+      "POST",
+      `/api/v2/cars/car-e2e-01/quota-requests/${encodeURIComponent(borrowJson.request.request_id)}/decide`,
+      { decision: "approve", billing_mode: "paid_addon", quoted_amount_cents: 2000, external_order_ref: "submate_e2e_addon_1" },
+    );
+    assert.equal(decideRes.status, 200);
+    assert.equal(decideRes.json.approved_extra_ppm, 100_000);
+    assert.equal(decideRes.json.effective_ceiling_ppm, 450_000);
+    const statusAfterBorrow = execFileSync(
+      process.execPath,
+      [cliPath, "fc", "status", "--refresh", "--state-dir", stateDir1],
+      { encoding: "utf8" },
+    );
+    assert.match(statusAfterBorrow, /\(\+10% 临额\)/);
+
     // 7. Multi-device (`add_device` ticket for Laptop #2 on same Seat #1)
     const addTktRes = await adminApi(baseUrl, "POST", "/api/v2/cars/car-e2e-01/tickets", {
       seat_number: 1,

@@ -28,10 +28,13 @@ import {
   encryptE2eeBlob,
   evaluateDesensitizedEgress,
   evaluateLocalGuardrail,
+  formatBorrowReceipt,
   formatFcStatus,
+  formatMicroUsd,
   generateEd25519Keypair,
   ipMatchesCidr,
   isPrivateOrMetadataIp,
+  parseBorrowPercentToPpm,
   parseJoinInput,
   sha256Hex,
   signV2AgentRequest,
@@ -517,5 +520,81 @@ test("Reproducible release build yields byte-identical SHA256SUMS.txt and instal
     fs.rmSync(out1, { recursive: true, force: true });
     fs.rmSync(out2, { recursive: true, force: true });
     fs.rmSync(instBase, { recursive: true, force: true });
+  }
+});
+
+test("Quota borrow parser, integer micro-USD formatter, approved_extra_ppm status, zero-PII audit & personal_bypass", async () => {
+  assert.equal(parseBorrowPercentToPpm("10"), 100_000);
+  assert.equal(parseBorrowPercentToPpm("25%"), 250_000);
+  assert.throws(() => parseBorrowPercentToPpm("0"), /between 1% and 50%/);
+  assert.throws(() => parseBorrowPercentToPpm("55"), /between 1% and 50%/);
+  assert.throws(() => parseBorrowPercentToPpm("10.5"), /integer/);
+  assert.equal(formatMicroUsd(33_300_000), "$33.30");
+  assert.equal(formatMicroUsd(0), "$0.00");
+
+  const statusText = formatFcStatus({
+    config: {
+      car_id: "car-extra",
+      seat_number: 1,
+      seat_label: "1号席",
+      seat_epoch: 1,
+      account_blind_id: "a".repeat(64),
+      car_blind_salt: "b".repeat(64),
+      access_policy: "authorized",
+      lifecycle_state: "active",
+      last_budgets: [
+        { bucket_id: "3p-5h", used_estimated_ppm: 100_000, effective_ceiling_ppm: 450_000, approved_extra_ppm: 100_000, official_remaining_ppm: 800_000 },
+      ],
+    },
+  });
+  assert.match(statusText, /\(\+10% 临额\)/);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "submate-agy-borrow-"));
+  try {
+    const store = new PluginStateStore(tmpDir);
+    const salt = "c".repeat(64);
+    const { privateKeyPem } = generateEd25519Keypair();
+    store.savePrivateKeyPem(privateKeyPem);
+    store.saveConfig({
+      hub_url: "https://agy.submate.space",
+      tenant_id: "standalone",
+      car_id: "car-borrow",
+      seat_number: 1,
+      seat_epoch: 1,
+      device_id: "dev-borrow-01",
+      account_blind_id: computeAccountBlindId(salt, "member@example.com"),
+      car_blind_salt: salt,
+      access_policy: "authorized",
+      lifecycle_state: "active",
+    });
+
+    let calls = 0;
+    const client = new HubV2AgentClient({
+      stateDir: tmpDir,
+      fetchImpl: async () => {
+        calls += 1;
+        throw new Error("Should not call network");
+      },
+    });
+
+    // PII inside reason fails closed locally with 0 network calls!
+    await assert.rejects(
+      () => client.requestQuotaBorrow({ bucketId: "3p-5h", requestedPpm: 100_000, reason: "contact me@gmail.com" }),
+      OutboundPrivacyError,
+    );
+    await assert.rejects(
+      () => client.requestQuotaBorrow({ bucketId: "3p-5h", requestedPpm: 100_000, reason: "from 8.8.8.8" }),
+      OutboundPrivacyError,
+    );
+    assert.equal(calls, 0);
+
+    // Personal account -> personal_bypass sends 0 bytes
+    const pb = await client.requestQuotaBorrow({ bucketId: "3p-5h", requestedPpm: 100_000, activeEmail: "other@gmail.com" });
+    assert.equal(pb.mode, "personal_bypass");
+    assert.equal(pb.networkBytesSent, 0);
+    assert.equal(calls, 0);
+    assert.match(formatBorrowReceipt(pb), /personal_bypass/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
