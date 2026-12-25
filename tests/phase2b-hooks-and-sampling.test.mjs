@@ -567,6 +567,27 @@ test("Native hooks honor ProtoJSON (/fc without metadata, Stop decision=allow), 
     assert.deepEqual(stopRes, { decision: "allow" });
     assert.equal(hubNetworkCalls, 0);
     assert.equal(fs.existsSync(path.join(stateDir, "meter-cursors.json")), false);
+
+    // 5. P1-2 regression: ALL malformed/missing/out-of-range `/fc borrow` commands terminate at 0-Token (never leak to LLM!)
+    activeLsEmail = familyEmail;
+    for (const badBorrow of ["/fc borrow", "/fc borrow 3p-5h", "/fc borrow 3p-5h 0", "/fc borrow 3p-5h 60", "/fc borrow bad-bucket 10"]) {
+      let leakCalls = 0;
+      const out = await handleHookEvent({
+        eventName: "PreInvocation",
+        input: { invocationNum: 0, lastUserInput: badBorrow },
+        stateDir,
+        lsConnection: { baseUrl: mockLs.baseUrl, csrfToken: "test-csrf-token-local-only" },
+        fetchImpl: async (url, init) => {
+          if (String(url).startsWith(mockLs.baseUrl)) return fetch(url, init);
+          leakCalls += 1;
+          throw new Error("Invalid /fc borrow must fail locally before Hub!");
+        },
+      });
+      assert.equal(out.terminationBehavior, "terminate", `Expected 0-token terminate for: ${badBorrow}`);
+      assert.equal(typeof out.injectSteps?.[0]?.errorMessage?.userMessage, "string");
+      assert.equal(out.injectSteps?.[0]?.systemMessage, undefined);
+      assert.equal(leakCalls, 0);
+    }
   } finally {
     await mockLs.close();
     await slowLs.close();

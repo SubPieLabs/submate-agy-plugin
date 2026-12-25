@@ -170,22 +170,31 @@ async function handleHookEventInner({
   if (cleanEvent === "PreInvocation") {
     const invocationNum = Number(input.invocationNum || 0);
     const userText = String(input.lastUserInput || "").trim();
-    const borrowMatch = invocationNum === 0 ? /^\/fc\s+borrow\s+([a-z0-9-]+)\s+(\d{1,2}%?)(?:\s+(.+))?$/i.exec(userText) : null;
-    if (borrowMatch) {
+    const borrowCmd = invocationNum === 0 ? /^\/fc\s+borrow(?:\s+(.*))?$/i.exec(userText) : null;
+    if (borrowCmd) {
       let msg;
       try {
-        const requestedPpm = parseBorrowPercentToPpm(borrowMatch[2]);
+        const parts = String(borrowCmd[1] || "")
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean);
+        if (parts.length < 2) {
+          throw new Error("用法：/fc borrow <3p-5h|3p-weekly|gemini-5h|gemini-weekly> <1..50%> [原因]");
+        }
+        const bucketId = parts[0].toLowerCase();
+        const requestedPpm = parseBorrowPercentToPpm(parts[1]);
+        const reason = parts.slice(2).join(" ").trim() || "temporary_burst";
         const res = await client.requestQuotaBorrow({
-          bucketId: borrowMatch[1],
+          bucketId,
           requestedPpm,
-          reason: (borrowMatch[3] || "temporary_burst").trim(),
+          reason,
           activeEmail,
           activeBlindId,
           timeoutMs: hubTimeoutMs,
         });
         msg = formatBorrowReceipt(res);
       } catch (err) {
-        msg = `SubMate AGY (/fc borrow) 提交失败：${err?.message || "unknown_error"}`;
+        msg = `SubMate AGY (/fc borrow) 参数或提交失败：${err?.message || "unknown_error"}`;
       }
       return {
         injectSteps: [{ errorMessage: { userMessage: msg } }],
