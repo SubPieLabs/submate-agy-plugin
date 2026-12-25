@@ -78,8 +78,23 @@ export function formatFcStatus({ config, activeEmail = "", activeBlindId = "" })
   return lines.join("\n");
 }
 
-export async function runFcDoctor({ stateDir, fetchImpl = globalThis.fetch, activeEmail = "", activeBlindId = "" } = {}) {
-  const client = new HubV2AgentClient({ stateDir, fetchImpl });
+export function formatFcHelp() {
+  return [
+    `SubMate AGY (/fc · v${PLUGIN_VERSION} · Zero-Token Commands)`,
+    "  /fc or /fc status   查看当前车队席位、4 池配额与 personal_bypass 状态",
+    "  /fc doctor          运行本机健康体检（Node / 隐私审计器 / Ed25519 密钥 / Hub 握手）",
+    "  /fc help            显示本帮助说明（0 模型 Token 消耗）",
+  ].join("\n");
+}
+
+export async function runFcDoctor({
+  stateDir,
+  fetchImpl = globalThis.fetch,
+  activeEmail = "",
+  activeBlindId = "",
+  timeoutMs = 10_000,
+} = {}) {
+  const client = new HubV2AgentClient({ stateDir, fetchImpl, requestTimeoutMs: timeoutMs });
   const nodeCheck = checkNodeVersion();
   const keyPerms = client.store.inspectKeyPermissions();
   const config = client.store.loadConfig();
@@ -123,22 +138,26 @@ export async function runFcDoctor({ stateDir, fetchImpl = globalThis.fetch, acti
     if (ctx.mode === "personal_bypass") {
       checks.push({ name: "hub_network", ok: true, detail: "skipped (personal_bypass: 0 bytes sent)" });
     } else {
-      try {
-        hubHealth = await client.checkHealth();
+      const [healthRes, budgetRes] = await Promise.allSettled([
+        client.checkHealth({ timeoutMs }),
+        client.fetchBudget({ activeEmail, activeBlindId, timeoutMs }),
+      ]);
+      if (healthRes.status === "fulfilled") {
+        hubHealth = healthRes.value;
         checks.push({ name: "hub_healthz", ok: Boolean(hubHealth?.ok), detail: `deploy_mode=${hubHealth?.deploy_mode || "unknown"}` });
-      } catch (err) {
-        checks.push({ name: "hub_healthz", ok: false, detail: err.message });
+      } else {
+        checks.push({ name: "hub_healthz", ok: false, detail: healthRes.reason?.message || "healthz failed" });
       }
-
-      try {
-        signedHandshake = await client.fetchBudget({ activeEmail, activeBlindId });
+      if (budgetRes.status === "fulfilled") {
+        signedHandshake = budgetRes.value;
         checks.push({
           name: "ed25519_handshake",
           ok: Boolean(signedHandshake?.ok),
           detail: `car=${signedHandshake?.car_id} seat=#${signedHandshake?.seat_number} epoch=${signedHandshake?.seat_epoch} policy=${signedHandshake?.access_policy}`,
         });
-      } catch (err) {
-        checks.push({ name: "ed25519_handshake", ok: false, detail: `${err.code || "error"}: ${err.message}` });
+      } else {
+        const err = budgetRes.reason;
+        checks.push({ name: "ed25519_handshake", ok: false, detail: `${err?.code || "error"}: ${err?.message || "handshake failed"}` });
       }
     }
   } else {

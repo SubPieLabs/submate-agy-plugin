@@ -137,6 +137,9 @@ if [[ ! -f "${STAGING_DIR}/bin/submate-agy.mjs" ]]; then
   exit 1
 fi
 chmod 755 "${STAGING_DIR}/bin/submate-agy.mjs"
+if [[ -f "${STAGING_DIR}/bin/submate-agy-hook.mjs" ]]; then
+  chmod 755 "${STAGING_DIR}/bin/submate-agy-hook.mjs"
+fi
 
 HAD_EXISTING=0
 if [[ -e "${RESOLVED_INSTALL}" ]]; then

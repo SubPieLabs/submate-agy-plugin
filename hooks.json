@@ -1,0 +1,37 @@
+{
+  "submate-agy-plugin": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./bin/submate-agy-hook.mjs SessionStart",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./bin/submate-agy-hook.mjs PreInvocation",
+        "timeout": 5
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./bin/submate-agy-hook.mjs PreToolUse",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./bin/submate-agy-hook.mjs Stop",
+        "timeout": 5
+      }
+    ]
+  }
+}

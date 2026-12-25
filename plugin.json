@@ -1,0 +1,16 @@
+{
+  "name": "submate-agy-plugin",
+  "displayName": "SubMate AGY 配额与护栏 (Zero-PII)",
+  "version": "0.2.0",
+  "description": "100% MIT open-source, zero-dependency, strict Zero-PII Antigravity family quota guardrail, loopback-only LS quota sampler, automatic personal_bypass, and desensitized egress verifier for SubCon-Hub v2.",
+  "author": "SubPieLabs Contributors",
+  "homepage": "https://github.com/SubPieLabs/submate-agy-plugin",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SubPieLabs/submate-agy-plugin"
+  },
+  "suggestedPrompts": [
+    "帮我接入我在 SubMate 买的 AGY 席位",
+    "检查我的 AGY 4 池配额状态与健康体检 (/fc doctor)"
+  ]
+}

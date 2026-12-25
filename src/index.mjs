@@ -2,7 +2,7 @@
  * Public ESM entrypoint for `submate-agy-plugin` (MIT License, zero external runtime dependencies).
  */
 export { HubClientError, HubV2AgentClient, MAX_HUB_RESPONSE_BYTES, PLUGIN_VERSION } from "./client.mjs";
-export { checkNodeVersion, formatFcStatus, runFcDoctor } from "./commands.mjs";
+export { checkNodeVersion, formatFcHelp, formatFcStatus, runFcDoctor } from "./commands.mjs";
 export {
   EMPTY_BODY_SHA256_HEX,
   SIG_SCHEME_V2,
@@ -36,6 +36,22 @@ export {
 } from "./egress-probe.mjs";
 export { evaluateLocalGuardrail } from "./guard.mjs";
 export {
+  DEFAULT_HOOK_BUDGET_MS,
+  DEFAULT_HOOK_HUB_TIMEOUT_MS,
+  DEFAULT_HOOK_LS_TIMEOUT_MS,
+  defaultPassThroughOutput,
+  handleHookEvent,
+} from "./hook-runner.mjs";
+export {
+  MAX_LS_RESPONSE_BYTES,
+  POOL_TOTAL_PPM,
+  classifyModelToBucketGroup,
+  extractSanitizedQuotaBuckets,
+  probeLocalLanguageServer,
+  resolveEnvLsConnection,
+  validateLoopbackLsUrl,
+} from "./ls-probe.mjs";
+export {
   OutboundPrivacyError,
   assertSafeOutboundPayload,
   containsRawIp,
@@ -43,3 +59,10 @@ export {
 } from "./outbound-auditor.mjs";
 export { evaluateAccountContext } from "./personal-guard.mjs";
 export { PluginStateStore, resolveStateDir } from "./state-store.mjs";
+export {
+  MAX_INCREMENTAL_SCAN_BYTES,
+  computeTokenCostMicroUsd,
+  extractNumericUsageFromRecord,
+  meterTranscriptIncremental,
+  resolveModelPricing,
+} from "./transcript-meter.mjs";

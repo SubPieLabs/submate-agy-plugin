@@ -41,10 +41,11 @@ export class HubClientError extends Error {
 }
 
 export class HubV2AgentClient {
-  constructor({ stateDir, fetchImpl = globalThis.fetch, clockMs = () => Date.now() } = {}) {
+  constructor({ stateDir, fetchImpl = globalThis.fetch, clockMs = () => Date.now(), requestTimeoutMs = 10_000 } = {}) {
     this.store = new PluginStateStore(stateDir);
     this.fetchImpl = fetchImpl;
     this.clockMs = clockMs;
+    this.requestTimeoutMs = requestTimeoutMs;
   }
 
   _auditOutboundRequest({ query = null, headers = null, body = null, allowTicketField = false }) {
@@ -249,7 +250,7 @@ export class HubV2AgentClient {
     }
   }
 
-  async checkHealth() {
+  async checkHealth({ timeoutMs = this.requestTimeoutMs } = {}) {
     const config = this.store.loadConfig();
     if (!config?.hub_url) {
       return { ok: false, error: "not_claimed" };
@@ -258,10 +259,11 @@ export class HubV2AgentClient {
     return await this._fetchJson(`${safeHub}/api/v2/healthz`, {
       method: "GET",
       headers: { Accept: "application/json" },
+      timeoutMs,
     });
   }
 
-  async fetchBudget({ activeEmail = "", activeBlindId = "" } = {}) {
+  async fetchBudget({ activeEmail = "", activeBlindId = "", timeoutMs = this.requestTimeoutMs } = {}) {
     const { config, privateKeyPem } = this._requireBoundState();
     const ctx = evaluateAccountContext({ config, activeEmail, activeBlindId });
     if (ctx.mode === "personal_bypass") {
@@ -315,7 +317,7 @@ export class HubV2AgentClient {
     this._auditOutboundRequest({ query, headers, body: null, allowTicketField: false });
 
     try {
-      const res = await this._fetchJson(`${safeHub}${pathAndQuery}`, { method: "GET", headers });
+      const res = await this._fetchJson(`${safeHub}${pathAndQuery}`, { method: "GET", headers, timeoutMs });
       this.store.saveConfig({
         ...config,
         seat_epoch: res.seat_epoch ?? config.seat_epoch,
@@ -341,6 +343,7 @@ export class HubV2AgentClient {
     activeBlindId = "",
     egressPolicy = null,
     egressProbeFn = null,
+    timeoutMs = this.requestTimeoutMs,
   } = {}) {
     const { config, privateKeyPem } = this._requireBoundState();
     const ctx = evaluateAccountContext({ config, activeEmail, activeBlindId });
@@ -358,6 +361,7 @@ export class HubV2AgentClient {
       egressPolicy: effEgressPolicy,
       probeFn: egressProbeFn,
       fetchImpl: this.fetchImpl,
+      timeoutMs: Math.min(timeoutMs, 5000),
     });
 
     // Audit raw outbound identifiers first so tampered config.json raises OutboundPrivacyError fail-closed
@@ -413,6 +417,7 @@ export class HubV2AgentClient {
         method: "POST",
         headers,
         rawBody,
+        timeoutMs,
       });
       this.store.saveConfig({
         ...config,

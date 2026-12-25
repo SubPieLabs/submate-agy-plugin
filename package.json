@@ -12,9 +12,13 @@
     ".": "./src/index.mjs"
   },
   "bin": {
-    "submate-agy": "./bin/submate-agy.mjs"
+    "submate-agy": "./bin/submate-agy.mjs",
+    "submate-agy-hook": "./bin/submate-agy-hook.mjs"
   },
   "files": [
+    "plugin.json",
+    "hooks.json",
+    "rules/",
     "bin/",
     "src/",
     "skills/",
@@ -25,9 +29,9 @@
     "README.md"
   ],
   "scripts": {
-    "test": "node --test tests/unit.test.mjs",
+    "test": "node --test tests/unit.test.mjs tests/phase2b-hooks-and-sampling.test.mjs",
     "test:e2e": "node --test tests/e2e-hub-v2.test.mjs",
-    "test:all": "node --test tests/unit.test.mjs tests/e2e-hub-v2.test.mjs",
+    "test:all": "node --test tests/unit.test.mjs tests/phase2b-hooks-and-sampling.test.mjs tests/e2e-hub-v2.test.mjs",
     "build:release": "node scripts/build-release.mjs"
   },
   "keywords": [

@@ -16,6 +16,7 @@ An ultra-thin, 100% MIT open-source, zero-dependency Antigravity family-quota gu
 - **Automatic `personal_bypass`**: Switching to your personal Google account transmits **0 bytes** to the Hub and unlocks all local guardrails.
 - **Single-Plugin Egress Convergence**: Optional desensitized egress check (`egress_label` + `egress_matched`, zero raw IP uploaded) built right in — no second probe binary needed.
 - **Zero-Token `/fc` Commands & MCP One-Sentence Join**: Instant `/fc status`, `/fc doctor`, `/fc guard`, plus built-in [skills/submate-agy-join/SKILL.md](skills/submate-agy-join/SKILL.md).
+- **Native Antigravity Plugin (`plugin.json` + `hooks.json`)**: Auto-mounts `SessionStart`, `PreInvocation`, `PreToolUse`, and `Stop` hooks with read-only loopback `language_server` 4-pool quota sampling (`src/ls-probe.mjs`) and read-only numeric-only incremental transcript cost metering (`src/transcript-meter.mjs`).
 
 ---
 

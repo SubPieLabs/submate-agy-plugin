@@ -13,6 +13,7 @@ import path from "node:path";
 
 const CONFIG_FILENAME = "config.json";
 const KEY_FILENAME = "device.key.pem";
+const IDENTITY_FILENAME = "active-identity.json";
 
 export function resolveStateDir(overrideDir) {
   const chosen = String(overrideDir || process.env.SUBMATE_AGY_STATE_DIR || "").trim();
@@ -40,6 +41,7 @@ export class PluginStateStore {
     this.stateDir = resolveStateDir(stateDir);
     this.configPath = path.join(this.stateDir, CONFIG_FILENAME);
     this.keyPath = path.join(this.stateDir, KEY_FILENAME);
+    this.identityPath = path.join(this.stateDir, IDENTITY_FILENAME);
   }
 
   exists() {
@@ -83,8 +85,41 @@ export class PluginStateStore {
     writeFileAtomic(this.keyPath, String(privateKeyPem), 0o600);
   }
 
+  loadActiveIdentity() {
+    if (!fs.existsSync(this.identityPath)) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.identityPath, "utf8"));
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+      return {
+        active_blind_id: typeof parsed.active_blind_id === "string" ? parsed.active_blind_id : "",
+        mode: typeof parsed.mode === "string" ? parsed.mode : "",
+        detected_at_ms: Number(parsed.detected_at_ms || 0),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  saveActiveIdentity({ active_blind_id = "", mode = "", detected_at_ms = Date.now() }) {
+    // Strictly non-PII: stores ONLY 64-hex blind hash & coarse mode (NEVER raw email)
+    const sanitized = {
+      active_blind_id: String(active_blind_id || "").trim().toLowerCase(),
+      mode: String(mode || "").trim(),
+      detected_at_ms: Math.trunc(Number(detected_at_ms || 0)),
+    };
+    writeFileAtomic(this.identityPath, `${JSON.stringify(sanitized, null, 2)}\n`, 0o600);
+    return sanitized;
+  }
+
   clearAll() {
-    for (const target of [this.configPath, this.keyPath]) {
+    for (const target of [
+      this.configPath,
+      this.keyPath,
+      this.identityPath,
+      path.join(this.stateDir, "meter-cursors.json"),
+    ]) {
       if (fs.existsSync(target)) {
         fs.unlinkSync(target);
       }

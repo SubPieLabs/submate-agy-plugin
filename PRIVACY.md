@@ -37,6 +37,12 @@ Every outbound JSON body passes through `assertSafeOutboundPayload()` before `fe
 
 ## 4. Automatic `personal_bypass` (0 Bytes Outbound)
 
-When you switch Antigravity to your personal Google account, `personal-guard.mjs` computes `HMAC-SHA256(car_blind_salt, lower(activeEmail))` strictly in memory. Because it does not match the bound family seat's `account_blind_id`, the plugin immediately activates `personal_bypass`:
+When you switch Antigravity to your personal Google account, `personal-guard.mjs` computes `HMAC-SHA256(car_blind_salt, lower(activeEmail))` strictly in memory (or via the loopback-only `ls-probe.mjs` which hashes `userStatus.email` immediately and discards it). Because it does not match the bound family seat's `account_blind_id`, the plugin immediately activates `personal_bypass`:
 - **0 bytes** are sent to SubCon-Hub.
-- All local quota guardrails unlock (`allowed: true`, exit code `0`).
+- Personal transcripts are **never** metered or read.
+- All local quota guardrails (`PreInvocation`, `PreToolUse`, `/fc guard`) unlock immediately (`allow` / exit code `0`).
+
+## 5. Read-Only Local Sampling (`ls-probe.mjs` & `transcript-meter.mjs`)
+
+- **`ls-probe.mjs`**: Contacts ONLY loopback `127.0.0.1` / `localhost` / `[::1]` (`redirect: "error"`, 256KB max response), discards raw email immediately after `HMAC-SHA256` hashing, and returns ONLY canonical 4-pool `official_remaining_ppm` and `window_reset_at_ms`. Never reads `.vscdb`, cookies, or OAuth tokens.
+- **`transcript-meter.mjs`**: Opens local JSONL transcripts strictly read-only (`"r"`), rejects symlinks and non-regular files, and extracts ONLY numeric token counts + model pricing bucket (`delta_cost_micro_usd`, `delta_tokens`, `step_count`). Prompt text, responses, tool arguments, and workspace paths are **never** copied, stored, or transmitted.

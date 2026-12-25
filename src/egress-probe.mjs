@@ -229,11 +229,11 @@ async function readResponseTextBounded(resp, maxBytes = MAX_EGRESS_RESPONSE_BYTE
 
 export async function defaultHttpsEgressProbe(
   probeUrl,
-  { fetchImpl = globalThis.fetch, allowLocalHttp = false, resolveDns = fetchImpl === globalThis.fetch } = {},
+  { fetchImpl = globalThis.fetch, allowLocalHttp = false, resolveDns = fetchImpl === globalThis.fetch, timeoutMs = 5000 } = {},
 ) {
   const safeUrl = await assertSafeEgressProbeUrl(probeUrl, { allowLocalHttp, resolveDns });
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new Error("Egress probe timed out")), 5000);
+  const timer = setTimeout(() => controller.abort(new Error("Egress probe timed out")), timeoutMs);
   timer.unref?.();
   try {
     const resp = await fetchImpl(safeUrl, {
@@ -264,6 +264,7 @@ export async function evaluateDesensitizedEgress({
   egressPolicy,
   probeFn = null,
   fetchImpl = globalThis.fetch,
+  timeoutMs = 5000,
 }) {
   if (!egressPolicy || !egressPolicy.enabled) {
     return { enabled: false, egress_label: "", egress_matched: null };
@@ -277,6 +278,7 @@ export async function evaluateDesensitizedEgress({
       observed = await defaultHttpsEgressProbe(egressPolicy.probeUrl, {
         fetchImpl,
         allowLocalHttp: Boolean(egressPolicy.allowLocalHttp),
+        timeoutMs,
       });
     } else {
       return { enabled: true, egress_label: "egress-unconfigured", egress_matched: null };

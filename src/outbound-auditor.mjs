@@ -10,7 +10,7 @@
 import net from "node:net";
 
 const FORBIDDEN_KEY_RE =
-  /(email|password|passwd|cookie|oauth|refresh_token|access_token|private_key|secret|prompt|transcript|conversation|messages|source_code|vscdb|raw_ip|client_ip|family_passkey|owner_master_key)/i;
+  /(email|password|passwd|cookie|oauth|csrf|refresh_token|access_token|private_key|secret|prompt|transcript|conversation|messages|source_code|vscdb|raw_ip|client_ip|family_passkey|owner_master_key)/i;
 
 const EMAIL_VALUE_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 const IPV4_VALUE_RE = /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/;

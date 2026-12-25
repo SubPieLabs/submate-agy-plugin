@@ -16,6 +16,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -26,6 +27,7 @@ import {
   HubClientError,
   HubV2AgentClient,
   evaluateLocalGuardrail,
+  handleHookEvent,
   signV2AgentRequest,
 } from "../src/index.mjs";
 
@@ -328,6 +330,67 @@ test("Real Cross-Language E2E: Node submate-agy-plugin <-> Python SubCon-Hub v2 
         }),
       (err) => err instanceof HubClientError && err.status === 426 && err.code === "upgrade_required",
     );
+
+    // 11. Phase 2b Real Cross-Language Hook E2E:
+    //     Mock loopback language_server + JSONL transcript -> Stop hook -> Ed25519 sync to live Python Hub v2!
+    const e2eeTranscript = path.join(tmpRoot, "hook-e2e-transcript.jsonl");
+    fs.writeFileSync(
+      e2eeTranscript,
+      `${JSON.stringify({
+        stepIdx: 1,
+        model: "claude-sonnet-4",
+        prompt: "CONFIDENTIAL PROMPT e2ee.member@gmail.com",
+        usage: { input_tokens: 2_000_000, output_tokens: 200_000 }, // 6M + 3M = 9,000,000 micro-USD
+      })}\n`,
+      "utf8",
+    );
+    const mockResetMs = Date.now() + 4 * 3_600_000;
+    const mockLsServer = http.createServer((req, res) => {
+      if (req.url === "/exa.language_server_pb.LanguageServerService/GetUserStatus") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            userStatus: {
+              email: "e2ee.member@gmail.com",
+              cascadeModelConfigData: {
+                clientModelConfigs: [
+                  {
+                    modelOrAlias: { model: "claude-sonnet-4" },
+                    quotaInfo: { remainingFraction: 0.9, resetAtMs: mockResetMs },
+                  },
+                ],
+              },
+            },
+          }),
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end("{}");
+    });
+    await new Promise((resolve) => mockLsServer.listen(0, "127.0.0.1", resolve));
+    const mockLsBase = `http://127.0.0.1:${mockLsServer.address().port}`;
+    try {
+      const stopHookOut = await handleHookEvent({
+        eventName: "Stop",
+        input: { transcriptPath: e2eeTranscript, modelName: "claude-sonnet-4" },
+        stateDir: e2eeStateDir,
+        lsConnection: { baseUrl: mockLsBase, csrfToken: "local-e2e-csrf" },
+      });
+      assert.deepEqual(stopHookOut, { decision: "allow" });
+
+      // Verify live Python Hub v2 received exact incremental micro-USD & official_remaining_ppm with zero PII!
+      const summaryAfterStop = await adminApi(baseUrl, "GET", "/api/v2/cars/car-e2ee-02/summary");
+      assert.equal(summaryAfterStop.status, 200);
+      assert.equal(JSON.stringify(summaryAfterStop.json).includes("CONFIDENTIAL PROMPT"), false);
+      assert.equal(JSON.stringify(summaryAfterStop.json).includes("e2ee.member@gmail.com"), false);
+      const seat1Summary = summaryAfterStop.json.seats.find((s) => s.seat_number === 1);
+      const b3pAfter = seat1Summary.budgets.find((b) => b.bucket_id === "3p-5h");
+      assert.equal(b3pAfter.official_remaining_ppm, 900_000);
+      assert.ok(b3pAfter.used_estimated_ppm > 0);
+    } finally {
+      await new Promise((resolve) => mockLsServer.close(resolve));
+    }
   } finally {
     serverProc.kill();
     await new Promise((r) => setTimeout(r, 200));
