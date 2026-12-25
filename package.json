@@ -1,0 +1,41 @@
+{
+  "name": "submate-agy-plugin",
+  "version": "0.2.0",
+  "description": "100% MIT open-source zero-PII Antigravity family quota guardrail, unified egress verifier, and /fc CLI plugin for SubCon-Hub v2.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "bin": {
+    "submate-agy": "./bin/submate-agy.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "skills/",
+    "scripts/",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "PRIVACY.md",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test tests/unit.test.mjs",
+    "test:e2e": "node --test tests/e2e-hub-v2.test.mjs",
+    "test:all": "node --test tests/unit.test.mjs tests/e2e-hub-v2.test.mjs",
+    "build:release": "node scripts/build-release.mjs"
+  },
+  "keywords": [
+    "antigravity",
+    "submate",
+    "quota",
+    "ed25519",
+    "zero-pii",
+    "mcp"
+  ]
+}

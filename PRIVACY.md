@@ -1,0 +1,42 @@
+# Privacy & Zero-PII Contract (`PRIVACY.md`)
+
+`submate-agy-plugin` is **100% open-source (MIT)** with **zero third-party runtime dependencies**, allowing every line of outbound network code to be audited directly in [src/outbound-auditor.mjs](src/outbound-auditor.mjs) and [src/client.mjs](src/client.mjs).
+
+## 1. Data That NEVER Leaves Your Machine
+
+`submate-agy-plugin` NEVER reads, stores, logs, or transmits:
+- Antigravity chat prompts, responses, or conversation transcripts
+- Source code, workspace files, or repository contents
+- Browser cookies, Google passwords, OAuth access/refresh tokens, or `.vscdb` databases
+- Your raw Google email address
+- Your raw IPv4 or IPv6 address
+- Your local Ed25519 private key (`~/.submate-agy/device.key.pem`, written with `0600` permissions)
+
+## 2. Exact Outbound Payload Allowlist
+
+1. **`POST /api/v2/agent/claim-seat`** (one-time enrollment):
+   - `ticket` (one-time 24h `smat_v2_...` claim ticket)
+   - `device_id` (random local identifier, e.g. `dev-agy-...`)
+   - `public_key_spki_b64` (Ed25519 **public** key only)
+   - `account_blind_id` (irreversible local `HMAC-SHA256(car_blind_salt, lower(email))`)
+   - `client_version` (plugin semver)
+   - `e2ee_seat_label_blob` *(optional, ONLY if car uses `e2ee` mode and user supplied an explicit E2EE passkey)*
+2. **`POST /api/v2/agent/usage/sync`** (Ed25519 signed):
+   - `car_id`, `account_blind_id`, `client_version`, `integrity_status`
+   - `egress_label` (coarse desensitized label ONLY, e.g. `JP-Tokyo` or `region:JP`; raw IPv4/IPv6 is blocked fail-closed by `outbound-auditor.mjs`) and `egress_matched` (`true`/`false`/`null`)
+   - `buckets[]`: integer `window_reset_at_ms`, `delta_cost_micro_usd`, `delta_tokens`, `step_count`, `official_remaining_ppm`
+3. **`GET /api/v2/agent/budget`** (Ed25519 signed):
+   - Query params `car_id` & `account_blind_id` only; empty body.
+
+## 3. Fail-Closed Outbound Privacy Auditor
+
+Every outbound JSON body passes through `assertSafeOutboundPayload()` before `fetch()`:
+- Any forbidden key (`email`, `password`, `cookie`, `oauth`, `prompt`, `transcript`, `vscdb`, `raw_ip`, `private_key`, etc.) throws `OutboundPrivacyError` and aborts the request.
+- Any value matching an email address, raw IPv4/IPv6 address, or secret prefix (`BEGIN PRIVATE KEY`, `scp_`, `ya29.`, `ghp_`, `Bearer `) throws `OutboundPrivacyError` and aborts the request.
+- Remote Hub URLs MUST use HTTPS with redirects disabled (`redirect: "error"`).
+
+## 4. Automatic `personal_bypass` (0 Bytes Outbound)
+
+When you switch Antigravity to your personal Google account, `personal-guard.mjs` computes `HMAC-SHA256(car_blind_salt, lower(activeEmail))` strictly in memory. Because it does not match the bound family seat's `account_blind_id`, the plugin immediately activates `personal_bypass`:
+- **0 bytes** are sent to SubCon-Hub.
+- All local quota guardrails unlock (`allowed: true`, exit code `0`).

@@ -1,0 +1,6 @@
+dist/
+node_modules/
+*.key.pem
+.submate-agy/
+.DS_Store
+Thumbs.db
