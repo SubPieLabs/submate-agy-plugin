@@ -625,6 +625,7 @@ test("O1-P0-2 / O1-P2-2 / O1-P2-3: SKILL.md Case B + release URL, keep-alive fet
     },
   });
   assert.match(receipt, /团长批准后生效/);
+  assert.match(receipt, /SubMate「我的服务」页查看团长免费审批或 CNY 报价结账/);
   assert.equal(receipt.includes("在工作台"), false);
 
   // 3. _fetchJson omits Connection: close on remote HTTPS & claimSeat maps buyer-friendly hints + respects requestTimeoutMs

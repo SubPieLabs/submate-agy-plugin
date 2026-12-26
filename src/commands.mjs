@@ -117,6 +117,7 @@ export function formatBorrowReceipt(res) {
     `SubMate AGY (/fc borrow) · 借额申请已提交 [${req.status || "pending"}]`,
     `• 单号：${req.request_id || "--"} · 池子：${lbl} · 申请：+${formatPct(req.requested_ppm)}`,
     `• 参考成本锚点：${formatMicroUsd(req.estimated_cost_micro_usd)}（按车队满池校准基准纯整数折算）`,
+    "• 后续查看：请前往 SubMate「我的服务」页查看团长免费审批或 CNY 报价结账进度。",
     "• 生效说明：团长批准后生效，且在当前窗口结束后自动清零（不跨窗累积）。",
   ].join("\n");
 }
