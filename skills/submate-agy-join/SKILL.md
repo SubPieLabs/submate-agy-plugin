@@ -52,6 +52,7 @@ If `submate-agy-plugin` is not yet installed:
 3. Run the self-contained download, SHA-256 verification, and user-space install (no git clone or repo checkout required):
    - **Windows (PowerShell)**:
      ```powershell
+     $ErrorActionPreference = "Stop"
      $base = "https://github.com/SubPieLabs/submate-agy-plugin/releases/latest/download"
      $ver  = "0.2.0"
      $pkg  = "submate-agy-plugin-$ver.tar.gz"
@@ -59,7 +60,7 @@ If `submate-agy-plugin` is not yet installed:
      New-Item -ItemType Directory -Force -Path $tmp | Out-Null
      Invoke-WebRequest -Uri "$base/$pkg" -OutFile "$tmp\$pkg"
      Invoke-WebRequest -Uri "$base/SHA256SUMS.txt" -OutFile "$tmp\SHA256SUMS.txt"
-     $expected = (Select-String -Path "$tmp\SHA256SUMS.txt" -Pattern ([regex]::Escape($pkg)) | Select-Object -First 1).Line.Trim().Split()[0].ToLower()
+     $expected = (Select-String -Path "$tmp\SHA256SUMS.txt" -Pattern ("  " + [regex]::Escape($pkg) + "$") | Select-Object -First 1).Line.Trim().Split()[0].ToLower()
      $actual   = (Get-FileHash -Algorithm SHA256 -Path "$tmp\$pkg").Hash.ToLower()
      if (-not $expected -or $actual -ne $expected) { throw "SHA-256 mismatch! Aborting install." }
      tar -xzf "$tmp\$pkg" -C "$tmp" scripts/install.ps1
@@ -69,12 +70,18 @@ If `submate-agy-plugin` is not yet installed:
      ```
    - **macOS / Linux (Bash)**:
      ```bash
+     set -euo pipefail
      BASE="https://github.com/SubPieLabs/submate-agy-plugin/releases/latest/download"
      PKG="submate-agy-plugin-0.2.0.tar.gz"
      TMP_DL="$(mktemp -d)"
      curl -fsSL "${BASE}/${PKG}" -o "${TMP_DL}/${PKG}"
      curl -fsSL "${BASE}/SHA256SUMS.txt" -o "${TMP_DL}/SHA256SUMS.txt"
-     (cd "${TMP_DL}" && (sha256sum -c SHA256SUMS.txt || shasum -a 256 -c SHA256SUMS.txt))
+     (
+       cd "${TMP_DL}"
+       ENTRY="$(grep -F "  ${PKG}" SHA256SUMS.txt | grep -E "  ${PKG}$" | sed -n '1p')"
+       test -n "${ENTRY}"
+       printf '%s\n' "${ENTRY}" | (command -v sha256sum >/dev/null 2>&1 && sha256sum -c - || shasum -a 256 -c -)
+     )
      tar -xzf "${TMP_DL}/${PKG}" -C "${TMP_DL}" scripts/install.sh
      bash "${TMP_DL}/scripts/install.sh" \
        --bundle "${TMP_DL}/${PKG}" \

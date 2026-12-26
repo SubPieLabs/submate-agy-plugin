@@ -600,12 +600,17 @@ test("Quota borrow parser, integer micro-USD formatter, approved_extra_ppm statu
 });
 
 test("O1-P0-2 / O1-P2-2 / O1-P2-3: SKILL.md Case B + release URL, keep-alive fetch, timeout wiring, and buyer recovery hints", async () => {
-  // 1. SKILL.md Case B reveal loop & self-contained GitHub Release URL (zero placeholders)
+  // 1. SKILL.md Case B reveal loop & self-contained GitHub Release URL (zero placeholders + L2-P0-2 single-archive SHA-256 check)
   const skillText = fs.readFileSync(path.join(REPO_ROOT, "skills", "submate-agy-join", "SKILL.md"), "utf8");
   assert.match(skillText, /submate_group_request_status/);
   assert.match(skillText, /submate_group_reveal_verification/);
   assert.match(skillText, /https:\/\/github\.com\/SubPieLabs\/submate-agy-plugin\/releases\/latest\/download/);
   assert.equal(skillText.includes("<RELEASE_BASE_URL>"), false);
+  assert.match(skillText, /set -euo pipefail/);
+  assert.match(skillText, /grep -F "  \$\{PKG\}" SHA256SUMS\.txt/);
+  assert.match(skillText, /sha256sum -c - \|\| shasum -a 256 -c -/);
+  assert.equal(skillText.includes("sha256sum -c SHA256SUMS.txt"), false);
+  assert.match(skillText, /-Pattern \("  " \+ \[regex\]::Escape\(\$pkg\) \+ "\$"\)/);
 
   // 2. formatFcStatus unbound prompt & venue-neutral formatBorrowReceipt
   const unboundMsg = formatFcStatus({ config: null });
