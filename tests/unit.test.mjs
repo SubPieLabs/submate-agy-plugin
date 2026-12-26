@@ -598,3 +598,78 @@ test("Quota borrow parser, integer micro-USD formatter, approved_extra_ppm statu
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("O1-P0-2 / O1-P2-2 / O1-P2-3: SKILL.md Case B + release URL, keep-alive fetch, timeout wiring, and buyer recovery hints", async () => {
+  // 1. SKILL.md Case B reveal loop & self-contained GitHub Release URL (zero placeholders)
+  const skillText = fs.readFileSync(path.join(REPO_ROOT, "skills", "submate-agy-join", "SKILL.md"), "utf8");
+  assert.match(skillText, /submate_group_request_status/);
+  assert.match(skillText, /submate_group_reveal_verification/);
+  assert.match(skillText, /https:\/\/github\.com\/SubPieLabs\/submate-agy-plugin\/releases\/latest\/download/);
+  assert.equal(skillText.includes("<RELEASE_BASE_URL>"), false);
+
+  // 2. formatFcStatus unbound prompt & venue-neutral formatBorrowReceipt
+  const unboundMsg = formatFcStatus({ config: null });
+  assert.match(unboundMsg, /submate-agy claim "<submate-agy:\/\/claim\?\.\.\.>"/);
+  const receipt = formatBorrowReceipt({
+    request: {
+      request_id: "qreq_1",
+      bucket_id: "3p-5h",
+      requested_ppm: 100_000,
+      estimated_cost_micro_usd: 20_000_000,
+      status: "pending",
+    },
+  });
+  assert.match(receipt, /团长批准后生效/);
+  assert.equal(receipt.includes("在工作台"), false);
+
+  // 3. _fetchJson omits Connection: close on remote HTTPS & claimSeat maps buyer-friendly hints + respects requestTimeoutMs
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "submate-agy-hints-"));
+  try {
+    let seenHeaders = null;
+    const makeErrClient = (status, code) =>
+      new HubV2AgentClient({
+        stateDir: tmpDir,
+        requestTimeoutMs: 1234,
+        fetchImpl: async (_url, init) => {
+          seenHeaders = init.headers;
+          return new Response(JSON.stringify({ ok: false, error: code, message: code }), {
+            status,
+            headers: { "Content-Type": "application/json" },
+          });
+        },
+      });
+
+    const joinUri = `submate-agy://claim?hub=https://agy.submate.space&ticket=smat_v2_${"Z".repeat(32)}&salt=${"f".repeat(64)}`;
+    await assert.rejects(
+      () => makeErrClient(410, "ticket_expired").claimSeat({ joinInput: joinUri, accountEmail: "buyer@example.com" }),
+      (err) => err instanceof HubClientError && err.code === "ticket_expired" && err.message.includes("24 小时上车码已过期"),
+    );
+    assert.equal(seenHeaders.Connection, undefined);
+
+    await assert.rejects(
+      () => makeErrClient(409, "ticket_already_consumed").claimSeat({ joinInput: joinUri, accountEmail: "buyer@example.com" }),
+      (err) => err instanceof HubClientError && err.code === "ticket_already_consumed" && err.message.includes("已被使用"),
+    );
+
+    await assert.rejects(
+      () => makeErrClient(409, "seat_already_occupied").claimSeat({ joinInput: joinUri, accountEmail: "buyer@example.com" }),
+      (err) => err instanceof HubClientError && err.code === "seat_already_occupied" && err.message.includes("add_device"),
+    );
+
+    // Timeout wiring: slow fetch aborts using client.requestTimeoutMs
+    const slowClient = new HubV2AgentClient({
+      stateDir: tmpDir,
+      requestTimeoutMs: 40,
+      fetchImpl: (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init.signal.addEventListener("abort", () => reject(init.signal.reason || new Error("aborted")));
+        }),
+    });
+    await assert.rejects(
+      () => slowClient.claimSeat({ joinInput: joinUri, accountEmail: "buyer@example.com" }),
+      /timed out/i,
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

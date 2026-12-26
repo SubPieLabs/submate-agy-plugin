@@ -57,7 +57,7 @@ export function checkNodeVersion(versionStr = process.versions.node) {
 export function formatFcStatus({ config, activeEmail = "", activeBlindId = "" }) {
   const ctx = evaluateAccountContext({ config, activeEmail, activeBlindId });
   if (ctx.mode === "unbound") {
-    return "SubMate AGY (/fc): 尚未绑定车队席位。请运行 `submate-agy claim <smat_v2_...>` 完成一键入组。";
+    return 'SubMate AGY (/fc): 尚未绑定车队席位。请运行 `submate-agy claim "<submate-agy://claim?...>"` 完成一键入组。';
   }
   if (ctx.mode === "personal_bypass") {
     return [
@@ -117,7 +117,7 @@ export function formatBorrowReceipt(res) {
     `SubMate AGY (/fc borrow) · 借额申请已提交 [${req.status || "pending"}]`,
     `• 单号：${req.request_id || "--"} · 池子：${lbl} · 申请：+${formatPct(req.requested_ppm)}`,
     `• 参考成本锚点：${formatMicroUsd(req.estimated_cost_micro_usd)}（按车队满池校准基准纯整数折算）`,
-    "• 生效说明：团长在工作台批准后生效，且在当前窗口结束后自动清零（不跨窗累积）。",
+    "• 生效说明：团长批准后生效，且在当前窗口结束后自动清零（不跨窗累积）。",
   ].join("\n");
 }
 

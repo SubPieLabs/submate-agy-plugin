@@ -99,7 +99,7 @@ export class HubV2AgentClient {
     return text;
   }
 
-  async _fetchJson(url, { method, headers = {}, rawBody = null, timeoutMs = 10_000 }) {
+  async _fetchJson(url, { method, headers = {}, rawBody = null, timeoutMs = this.requestTimeoutMs }) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(new Error("Hub request timed out")), timeoutMs);
     timer.unref?.();
@@ -108,7 +108,7 @@ export class HubV2AgentClient {
     try {
       resp = await this.fetchImpl(url, {
         method,
-        headers: { Connection: "close", ...headers },
+        headers: { ...headers },
         body: rawBody !== null && method !== "GET" ? rawBody : undefined,
         redirect: "error",
         signal: controller.signal,
@@ -150,6 +150,7 @@ export class HubV2AgentClient {
     e2eePasskey = "",
     e2eeSeatLabel = "",
     allowLocalHttp = false,
+    timeoutMs = this.requestTimeoutMs,
   }) {
     const parsedJoin = joinInput ? parseJoinInput(joinInput) : { hubUrl: "", ticket: "", salt: "", tenantId: "" };
     const effectiveHub = validateHubUrl(hubUrl || parsedJoin.hubUrl, { allowLocalHttp });
@@ -199,11 +200,30 @@ export class HubV2AgentClient {
     this._auditOutboundRequest({ headers, body, allowTicketField: true });
 
     const rawBody = Buffer.from(JSON.stringify(body), "utf8");
-    const res = await this._fetchJson(`${effectiveHub}/api/v2/agent/claim-seat`, {
-      method: "POST",
-      headers,
-      rawBody,
-    });
+    let res;
+    try {
+      res = await this._fetchJson(`${effectiveHub}/api/v2/agent/claim-seat`, {
+        method: "POST",
+        headers,
+        rawBody,
+        timeoutMs,
+      });
+    } catch (err) {
+      if (err instanceof HubClientError) {
+        const hintMap = {
+          ticket_expired: "该 24 小时上车码已过期，请回 SubMate 订单页或联系团长重新提取新的上车码后再试。",
+          ticket_already_consumed: "该一次性上车码已被使用，请确认是否已绑定或回 SubMate 订单页重新提取新码。",
+          ticket_revoked: "该上车码已被作废，请回 SubMate 订单页或联系团长重新提取最新上车码。",
+          seat_already_occupied:
+            "该席位已被绑定：如需绑定第二台设备请使用团长签发的增绑设备码（add_device）；如需更换成员请联系团长处理。",
+        };
+        const hint = hintMap[err.code];
+        if (hint) {
+          throw new HubClientError(err.status, err.code, `${hint} (${err.code})`, err.body);
+        }
+      }
+      throw err;
+    }
 
     this.store.savePrivateKeyPem(privateKeyPem);
     const savedConfig = this.store.saveConfig({
