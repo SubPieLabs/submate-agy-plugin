@@ -22,10 +22,12 @@ import {
   assertSafeOutboundPayload,
   buildCanonicalV2SignatureBytes,
   computeAccountBlindId,
+  containsRawIp,
   decryptE2eeBlob,
   defaultHttpsEgressProbe,
   deriveE2eeKeyFromPasskey,
   encryptE2eeBlob,
+  evaluateAccountContext,
   evaluateDesensitizedEgress,
   evaluateLocalGuardrail,
   formatBorrowReceipt,
@@ -36,6 +38,7 @@ import {
   isPrivateOrMetadataIp,
   parseBorrowPercentToPpm,
   parseJoinInput,
+  serializeAndAuditOutboundJson,
   sha256Hex,
   signV2AgentRequest,
   validateHubUrl,
@@ -108,6 +111,32 @@ test("Outbound Privacy Auditor fails closed on PII keys, emails, raw IPs, secret
   assert.throws(() => assertSafeOutboundPayload({ egress_label: "node=2001:db8::1" }), OutboundPrivacyError);
   assert.throws(() => assertSafeOutboundPayload({ egress_label: "2001:db8::1/64" }), OutboundPrivacyError);
   assert.throws(() => assertSafeOutboundPayload({ egress_label: "region:fe80::1" }), OutboundPrivacyError);
+  assert.throws(() => assertSafeOutboundPayload({ egress_label: "fe80::1.hk" }), OutboundPrivacyError);
+  assert.throws(() => assertSafeOutboundPayload({ egress_label: "hk_203.0.113.5" }), OutboundPrivacyError);
+  assert.throws(() => assertSafeOutboundPayload({ "198.51.100.10": true }), OutboundPrivacyError);
+  assert.throws(() => assertSafeOutboundPayload({ note: "vless://uuid@example.com:443" }), OutboundPrivacyError);
+  assert.throws(() => assertSafeOutboundPayload({ note: "tskey-auth-k1234567890abcdef" }), OutboundPrivacyError);
+  assert.throws(() => assertSafeOutboundPayload({ note: "sac_abcdef1234567890" }), OutboundPrivacyError);
+  assert.throws(() => assertSafeOutboundPayload({ note: "smat%5Fv2%5F1234567890abcdef12345678" }), OutboundPrivacyError);
+  assert.throws(
+    () =>
+      serializeAndAuditOutboundJson({
+        safe: "ok",
+        toJSON() {
+          return { egress_label: "hk_198.51.100.99" };
+        },
+      }),
+    OutboundPrivacyError,
+  );
+  assert.equal(containsRawIp("hk_203.0.113.5"), true);
+  assert.equal(containsRawIp("fe80::1.hk"), true);
+  assert.equal(isPrivateOrMetadataIp("198.18.0.1"), true);
+  assert.equal(isPrivateOrMetadataIp("64:ff9b::169.254.169.254"), true);
+  assert.equal(isPrivateOrMetadataIp("2002:c000:0201::1"), true);
+  assert.equal(
+    evaluateAccountContext({ config: { account_blind_id: "b".repeat(64) }, failClosedOnMissingIdentity: true }).mode,
+    "unknown_bypass",
+  );
   assert.throws(() => assertSafeOutboundPayload({ egress_label: "edge2001:db8::1" }), OutboundPrivacyError);
   assert.throws(
     () => assertSafeOutboundPayload({ egress_label: "edge2001:0db8:85a3:0000:0000:8a2e:0370:7334" }),

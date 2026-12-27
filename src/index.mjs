@@ -47,6 +47,7 @@ export {
   DEFAULT_HOOK_BUDGET_MS,
   DEFAULT_HOOK_HUB_TIMEOUT_MS,
   DEFAULT_HOOK_LS_TIMEOUT_MS,
+  DEFAULT_IDENTITY_CACHE_TTL_MS,
   defaultPassThroughOutput,
   handleHookEvent,
 } from "./hook-runner.mjs";
@@ -63,6 +64,7 @@ export {
   OutboundPrivacyError,
   assertSafeOutboundPayload,
   containsRawIp,
+  serializeAndAuditOutboundJson,
   validateHubUrl,
 } from "./outbound-auditor.mjs";
 export { evaluateAccountContext } from "./personal-guard.mjs";

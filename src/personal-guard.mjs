@@ -8,7 +8,12 @@
  */
 import { computeAccountBlindId, validateHex64 } from "./crypto.mjs";
 
-export function evaluateAccountContext({ config, activeEmail = "", activeBlindId = "" }) {
+export function evaluateAccountContext({
+  config,
+  activeEmail = "",
+  activeBlindId = "",
+  failClosedOnMissingIdentity = false,
+}) {
   if (!config || !config.account_blind_id) {
     return {
       mode: "unbound",
@@ -29,6 +34,14 @@ export function evaluateAccountContext({ config, activeEmail = "", activeBlindId
     }
     candidateBlind = computeAccountBlindId(config.car_blind_salt, activeEmail);
   } else {
+    if (failClosedOnMissingIdentity) {
+      return {
+        mode: "unknown_bypass",
+        matched: false,
+        networkAllowed: false,
+        reason: "identity_unverified_zero_network",
+      };
+    }
     // No active account switch signal supplied -> treat as currently operating on the bound seat.
     return {
       mode: "family_bound",

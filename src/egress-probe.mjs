@@ -104,6 +104,7 @@ const BLOCKED_V4_CIDRS = [
   "169.254.0.0/16",  // Link-local / Cloud IMDS (169.254.169.254)
   "172.16.0.0/12",   // RFC1918
   "192.168.0.0/16",  // RFC1918
+  "198.18.0.0/15",   // Clash/Mihomo fake-ip & benchmark range
   "224.0.0.0/4",     // Multicast
   "240.0.0.0/4",     // Reserved
 ];
@@ -111,6 +112,9 @@ const BLOCKED_V4_CIDRS = [
 const BLOCKED_V6_CIDRS = [
   "::/128",          // Unspecified
   "::1/128",         // Loopback
+  "::/96",           // Deprecated IPv4-compatible IPv6
+  "64:ff9b::/96",    // NAT64 well-known prefix
+  "2002::/16",       // 6to4
   "fc00::/7",        // Unique local (ULA)
   "fe80::/10",       // Link-local
   "ff00::/8",        // Multicast
@@ -182,9 +186,9 @@ export async function assertSafeEgressProbeUrl(probeUrl, { allowLocalHttp = fals
 function sanitizeCoarseLabel(raw) {
   const str = String(raw ?? "").trim();
   if (!str) return "egress-checked";
-  // Split on whitespace AND punctuation that can glue raw IPv4/IPv6 (`=`, `/`, `,`, `;`, `|`, `?`, `&`)
+  // Split on whitespace AND punctuation (including `_`) that can glue raw IPv4/IPv6
   const tokens = str
-    .split(/[\s=,;|?&()[\]{}]+/)
+    .split(/[\s_=,;|?&()[\]{}]+/)
     .filter(Boolean)
     .map((tok) => (containsRawIp(tok) ? "masked" : tok));
   const cleaned = tokens

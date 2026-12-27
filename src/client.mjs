@@ -23,7 +23,7 @@ import {
   validateTicket,
 } from "./crypto.mjs";
 import { evaluateDesensitizedEgress } from "./egress-probe.mjs";
-import { assertSafeOutboundPayload, validateHubUrl } from "./outbound-auditor.mjs";
+import { assertSafeOutboundPayload, serializeAndAuditOutboundJson, validateHubUrl } from "./outbound-auditor.mjs";
 import { evaluateAccountContext } from "./personal-guard.mjs";
 import { PluginStateStore } from "./state-store.mjs";
 
@@ -196,10 +196,10 @@ export class HubV2AgentClient {
       Accept: "application/json",
     };
 
-    // Hard Zero-PII gate on headers & body BEFORE network call
-    this._auditOutboundRequest({ headers, body, allowTicketField: true });
-
-    const rawBody = Buffer.from(JSON.stringify(body), "utf8");
+    // Hard Zero-PII gate on serialized bytes & headers BEFORE network call
+    const rawJson = serializeAndAuditOutboundJson(body, { allowTicketField: true });
+    this._auditOutboundRequest({ headers, body: null, allowTicketField: true });
+    const rawBody = Buffer.from(rawJson, "utf8");
     let res;
     try {
       res = await this._fetchJson(`${effectiveHub}/api/v2/agent/claim-seat`, {
@@ -409,7 +409,9 @@ export class HubV2AgentClient {
       buckets,
     };
 
-    const rawBody = Buffer.from(JSON.stringify(payload), "utf8");
+    // Serialize FIRST, then audit final JSON bytes (prevents `.toJSON()` TOCTOU)
+    const rawJson = serializeAndAuditOutboundJson(payload, { allowTicketField: false });
+    const rawBody = Buffer.from(rawJson, "utf8");
     const safeHub = validateHubUrl(config.hub_url, { allowLocalHttp: Boolean(config.allow_local_http) });
     const pathAndQuery = "/api/v2/agent/usage/sync";
     const authHeaders = signV2AgentRequest({
@@ -429,8 +431,8 @@ export class HubV2AgentClient {
       headers["X-Hub-Tenant-Id"] = safeTenantId;
     }
 
-    // Hard Zero-PII gate on ALL outbound headers & body BEFORE network call
-    this._auditOutboundRequest({ headers, body: payload, allowTicketField: false });
+    // Hard Zero-PII gate on outbound headers BEFORE network call
+    this._auditOutboundRequest({ headers, body: null, allowTicketField: false });
 
     try {
       const res = await this._fetchJson(`${safeHub}${pathAndQuery}`, {
@@ -508,7 +510,8 @@ export class HubV2AgentClient {
       requested_ppm: cleanPpm,
       reason: cleanReason,
     };
-    const rawBody = Buffer.from(JSON.stringify(payload), "utf8");
+    const rawJson = serializeAndAuditOutboundJson(payload, { allowTicketField: false });
+    const rawBody = Buffer.from(rawJson, "utf8");
     const safeHub = validateHubUrl(config.hub_url, { allowLocalHttp: Boolean(config.allow_local_http) });
     const pathAndQuery = "/api/v2/agent/quota-requests";
     const authHeaders = signV2AgentRequest({
@@ -528,7 +531,7 @@ export class HubV2AgentClient {
       headers["X-Hub-Tenant-Id"] = safeTenantId;
     }
 
-    this._auditOutboundRequest({ headers, body: payload, allowTicketField: false });
+    this._auditOutboundRequest({ headers, body: null, allowTicketField: false });
 
     try {
       const res = await this._fetchJson(`${safeHub}${pathAndQuery}`, {

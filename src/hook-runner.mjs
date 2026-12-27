@@ -24,6 +24,7 @@ const SUPPORTED_EVENTS = new Set(["SessionStart", "PreInvocation", "PreToolUse",
 export const DEFAULT_HOOK_LS_TIMEOUT_MS = 300;
 export const DEFAULT_HOOK_HUB_TIMEOUT_MS = 1200;
 export const DEFAULT_HOOK_BUDGET_MS = 2800;
+export const DEFAULT_IDENTITY_CACHE_TTL_MS = 15 * 60 * 1000;
 
 /**
  * Canonical non-blocking pass-through ProtoJSON payload for each lifecycle event.
@@ -126,10 +127,12 @@ async function handleHookEventInner({
 
   // Hot-path `PreToolUse` NEVER makes synchronous network/LS calls (0ms I/O overhead).
   // It reads cached non-PII `active-identity.json` updated by SessionStart / PreInvocation / Stop.
+  let lsAttempted = false;
   let lsSnapshot = null;
   if (cleanEvent !== "PreToolUse") {
     const effLsConn = lsConnection === undefined ? resolveEnvLsConnection(env) : lsConnection;
     if (effLsConn && effLsConn.baseUrl) {
+      lsAttempted = true;
       try {
         lsSnapshot = await probeLocalLanguageServer({
           baseUrl: effLsConn.baseUrl,
@@ -146,12 +149,25 @@ async function handleHookEventInner({
   }
 
   const cachedIdentity = client.store.loadActiveIdentity();
+  const nowForCache = clockMs();
+  const cacheFresh = Boolean(
+    cachedIdentity?.active_blind_id &&
+      cachedIdentity.detected_at_ms > 0 &&
+      nowForCache - cachedIdentity.detected_at_ms <= DEFAULT_IDENTITY_CACHE_TTL_MS,
+  );
   const activeBlindId =
     lsSnapshot?.accountBlindId ||
     envBlindId ||
-    (!activeEmail ? cachedIdentity?.active_blind_id || "" : "");
+    (!activeEmail && cacheFresh ? cachedIdentity.active_blind_id : "");
 
-  const ctx = evaluateAccountContext({ config, activeEmail, activeBlindId });
+  // On Stop (transcript upload), if LS was configured and failed AND no fresh identity is known,
+  // fail closed to 0-byte bypass so personal transcripts are never mis-attributed or uploaded.
+  const ctx = evaluateAccountContext({
+    config,
+    activeEmail,
+    activeBlindId,
+    failClosedOnMissingIdentity: cleanEvent === "Stop" && lsAttempted && !activeEmail && !activeBlindId,
+  });
 
   // Persist non-PII active blind identity whenever LS confirmed a signed-in account so PreToolUse stays 0-network
   if (lsSnapshot?.accountBlindId) {
@@ -231,8 +247,8 @@ async function handleHookEventInner({
     }
   }
 
-  // Automatic `personal_bypass`: 0 bytes sent to Hub, never meters personal transcripts, immediately allows!
-  if (ctx.mode === "personal_bypass") {
+  // Automatic `personal_bypass` / `unknown_bypass`: 0 bytes sent to Hub, never meters personal transcripts!
+  if (ctx.mode === "personal_bypass" || ctx.mode === "unknown_bypass") {
     return defaultPassThroughOutput(cleanEvent);
   }
 
