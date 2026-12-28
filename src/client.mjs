@@ -242,6 +242,9 @@ export class HubV2AgentClient {
       key_epoch: res.key_epoch || 1,
       access_policy: "authorized",
       lifecycle_state: "active",
+      guard_policy: res.guard_policy || null,
+      shared_credits: res.shared_credits || { enabled: false },
+      enforcement_matrix: res.enforcement_matrix || null,
       last_budgets: res.budgets || [],
       cooldown: res.cooldown || null,
       egress_policy: existingCfg?.egress_policy || { enabled: false },
@@ -344,6 +347,9 @@ export class HubV2AgentClient {
         access_policy: res.access_policy ?? config.access_policy,
         lifecycle_state: res.lifecycle_state ?? config.lifecycle_state,
         key_epoch: res.key_epoch ?? config.key_epoch,
+        guard_policy: res.guard_policy ?? config.guard_policy ?? null,
+        shared_credits: res.shared_credits ?? config.shared_credits ?? { enabled: false },
+        enforcement_matrix: res.enforcement_matrix ?? config.enforcement_matrix ?? null,
         last_budgets: res.budgets ?? config.last_budgets,
         cooldown: res.cooldown ?? config.cooldown,
         updated_at_ms: this.clockMs(),
@@ -358,6 +364,8 @@ export class HubV2AgentClient {
   async syncUsage({
     buckets = [],
     integrityStatus = "ok",
+    overageEnabled = null,
+    sharedCreditsRemaining = null,
     clientVersion = PLUGIN_VERSION,
     activeEmail = "",
     activeBlindId = "",
@@ -406,6 +414,13 @@ export class HubV2AgentClient {
       integrity_status: integrityStatus,
       egress_label: egressResult.egress_label,
       egress_matched: egressResult.egress_matched,
+      ...(typeof overageEnabled === "boolean" ? { overage_enabled: overageEnabled } : {}),
+      ...(config.shared_credits?.enabled === true &&
+      typeof sharedCreditsRemaining === "number" &&
+      Number.isInteger(sharedCreditsRemaining) &&
+      sharedCreditsRemaining >= 0
+        ? { shared_credits_remaining: sharedCreditsRemaining }
+        : {}),
       buckets,
     };
 
@@ -446,6 +461,8 @@ export class HubV2AgentClient {
         seat_epoch: res.seat_epoch ?? config.seat_epoch,
         access_policy: res.access_policy ?? config.access_policy,
         lifecycle_state: res.lifecycle_state ?? config.lifecycle_state,
+        guard_policy: res.guard_policy ?? config.guard_policy ?? null,
+        shared_credits: res.shared_credits ?? config.shared_credits ?? { enabled: false },
         last_budgets: res.budgets ?? config.last_budgets,
         last_egress: egressResult,
         updated_at_ms: this.clockMs(),

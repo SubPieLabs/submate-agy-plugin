@@ -107,6 +107,8 @@ If `submate-agy-plugin` is not yet installed:
 2. If the user joined via `prism-subpie` MCP (`Case B`), optionally call `submate_group_confirm_request` for `request_id` after `fc doctor` passes so the SubMate order status immediately reflects activation.
 3. Return a concise receipt to the user showing:
    - Bound car ID, seat label (e.g. `1号席`), and `seat_epoch`
-   - 4-pool quota status (`3P 5h`, `3P 7d`, `Gem 5h`, `Gem 7d`)
+   - 4-pool quota status (`3P 5h`, `3P 7d`, `Gem 5h`, `Gem 7d`), active safety floor (`credit_hard_lock_floor_ppm`), and optional shared-credits total (only if enabled by the car)
+   - `overage_switch` verification result: if `Enable AI credit overages` / `useG1Credits` is enabled, instruct the user to turn it off immediately so shared family credits cannot be burned
+   - Clear boundary reminder: **Auto-enforced** (4-pool quota + safety floor, overage-switch block, device limit, shadow-usage forensics) vs **Manual / billing reconcile** (Google account region/alt hygiene, external web Flow credits reconciliation, refund/eviction arbitration)
    - Desensitized egress verification status (if enabled)
    - Confirmation that switching to a personal Google account automatically activates `personal_bypass` (**0 bytes** sent to Hub).

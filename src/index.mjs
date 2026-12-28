@@ -67,6 +67,14 @@ export {
   serializeAndAuditOutboundJson,
   validateHubUrl,
 } from "./outbound-auditor.mjs";
+export {
+  MAX_SETTINGS_BYTES,
+  MAX_SHARED_CREDITS_VALUE,
+  detectLocalOverageState,
+  extractLsOverageAndCredits,
+  inspectCliOverageSetting,
+  resolveCliSettingsPath,
+} from "./overage-guard.mjs";
 export { evaluateAccountContext } from "./personal-guard.mjs";
 export { PluginStateStore, resolveStateDir } from "./state-store.mjs";
 export {

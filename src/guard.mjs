@@ -13,6 +13,7 @@ export function evaluateLocalGuardrail({
   activeEmail = "",
   activeBlindId = "",
   targetBucket = "",
+  overageEnabled = null,
 }) {
   const ctx = evaluateAccountContext({ config, activeEmail, activeBlindId });
   if (ctx.mode === "unbound") {
@@ -55,6 +56,19 @@ export function evaluateLocalGuardrail({
       reason: "seat_restricted",
       lockedBuckets: (config.last_budgets || []).map((b) => b.bucket_id),
       message: "当前席位处于 L1 软停权（0% 额度，未踢 Google 组），请联系团长恢复后继续使用。",
+    };
+  }
+
+  const enforceNoOverages = config.guard_policy?.enforce_no_overages !== false;
+  if (enforceNoOverages && overageEnabled === true) {
+    return {
+      allowed: false,
+      exitCode: 2,
+      mode: "family_bound",
+      reason: "overage_credits_enabled",
+      lockedBuckets: [],
+      message:
+        "检测到本机开启了超额扣积分（Enable AI credit overages / useG1Credits=true），已触发本地硬拦截以防误扣全家共享积分。请在 Antigravity 设置 > Usage 或 CLI /settings 中关闭后重试。",
     };
   }
 

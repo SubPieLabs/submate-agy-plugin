@@ -15,6 +15,7 @@ import { parseArgs as nodeParseArgs } from "node:util";
 import { HubV2AgentClient, PLUGIN_VERSION } from "../src/client.mjs";
 import { checkNodeVersion, formatBorrowReceipt, formatFcStatus, parseBorrowPercentToPpm, runFcDoctor } from "../src/commands.mjs";
 import { evaluateLocalGuardrail } from "../src/guard.mjs";
+import { detectLocalOverageState } from "../src/overage-guard.mjs";
 
 const CLI_OPTIONS = {
   help: { type: "boolean", short: "h", default: false },
@@ -110,7 +111,7 @@ async function main() {
       console.log(JSON.stringify({ ok: true, config: res.config }, null, 2));
     } else {
       console.log(`绑定成功：车队 ${res.config.car_id} · ${res.config.seat_label} (Epoch #${res.config.seat_epoch}, 设备 ${res.config.device_id})`);
-      console.log(formatFcStatus({ config: res.config }));
+      console.log(formatFcStatus({ config: res.config, overageEnabled: detectLocalOverageState().overageEnabled }));
     }
     return 0;
   }
@@ -120,34 +121,52 @@ async function main() {
     if (asJson) {
       console.log(JSON.stringify(res, null, 2));
     } else {
-      console.log(formatFcStatus({ config: client.store.loadConfig(), activeEmail, activeBlindId }));
+      console.log(
+        formatFcStatus({
+          config: client.store.loadConfig(),
+          activeEmail,
+          activeBlindId,
+          overageEnabled: detectLocalOverageState().overageEnabled,
+        }),
+      );
     }
     return 0;
   }
 
   if (cmd === "sync") {
     const buckets = typeof flags["buckets-json"] === "string" ? JSON.parse(flags["buckets-json"]) : [];
+    const ovg = detectLocalOverageState();
     const res = await client.syncUsage({
       buckets,
       integrityStatus: typeof flags.integrity === "string" ? flags.integrity : "ok",
+      overageEnabled: ovg.overageEnabled,
       activeEmail,
       activeBlindId,
     });
     if (asJson) {
       console.log(JSON.stringify(res, null, 2));
     } else {
-      console.log(formatFcStatus({ config: client.store.loadConfig(), activeEmail, activeBlindId }));
+      console.log(
+        formatFcStatus({
+          config: client.store.loadConfig(),
+          activeEmail,
+          activeBlindId,
+          overageEnabled: ovg.overageEnabled,
+        }),
+      );
     }
     return 0;
   }
 
   if (cmd === "guard") {
     const config = client.store.loadConfig();
+    const ovg = detectLocalOverageState();
     const res = evaluateLocalGuardrail({
       config,
       activeEmail,
       activeBlindId,
       targetBucket: typeof flags.bucket === "string" ? flags.bucket : "",
+      overageEnabled: ovg.overageEnabled,
     });
     if (asJson) {
       console.log(JSON.stringify(res, null, 2));
@@ -171,11 +190,13 @@ async function main() {
       return doc.ok ? 0 : 1;
     }
     if (sub === "guard") {
+      const ovg = detectLocalOverageState();
       const res = evaluateLocalGuardrail({
         config: client.store.loadConfig(),
         activeEmail,
         activeBlindId,
         targetBucket: typeof flags.bucket === "string" ? flags.bucket : "",
+        overageEnabled: ovg.overageEnabled,
       });
       console.log(asJson ? JSON.stringify(res, null, 2) : res.message);
       return res.exitCode;
@@ -215,7 +236,14 @@ async function main() {
     if (asJson) {
       console.log(JSON.stringify({ ok: Boolean(cfg), config: cfg }, null, 2));
     } else {
-      console.log(formatFcStatus({ config: cfg, activeEmail, activeBlindId }));
+      console.log(
+        formatFcStatus({
+          config: cfg,
+          activeEmail,
+          activeBlindId,
+          overageEnabled: detectLocalOverageState().overageEnabled,
+        }),
+      );
     }
     return 0;
   }

@@ -16,6 +16,7 @@ import { HubV2AgentClient } from "./client.mjs";
 import { formatBorrowReceipt, formatFcHelp, formatFcStatus, parseBorrowPercentToPpm, runFcDoctor } from "./commands.mjs";
 import { evaluateLocalGuardrail } from "./guard.mjs";
 import { classifyModelToBucketGroup, probeLocalLanguageServer, resolveEnvLsConnection } from "./ls-probe.mjs";
+import { detectLocalOverageState } from "./overage-guard.mjs";
 import { evaluateAccountContext } from "./personal-guard.mjs";
 import { meterTranscriptIncremental } from "./transcript-meter.mjs";
 
@@ -45,16 +46,19 @@ function resolveTargetBucketsForModel(modelName) {
   return [""];
 }
 
-function evaluateGuardForModel({ config, activeEmail, activeBlindId, modelName }) {
+function evaluateGuardForModel({ config, activeEmail, activeBlindId, modelName, overageEnabled = null }) {
   const targets = resolveTargetBucketsForModel(modelName);
   let lastResult = null;
   for (const targetBucket of targets) {
-    lastResult = evaluateLocalGuardrail({ config, activeEmail, activeBlindId, targetBucket });
+    lastResult = evaluateLocalGuardrail({ config, activeEmail, activeBlindId, targetBucket, overageEnabled });
     if (!lastResult.allowed) {
       return lastResult;
     }
   }
-  return lastResult || evaluateLocalGuardrail({ config, activeEmail, activeBlindId, targetBucket: "" });
+  return (
+    lastResult ||
+    evaluateLocalGuardrail({ config, activeEmail, activeBlindId, targetBucket: "", overageEnabled })
+  );
 }
 
 function mergeDeltaAndLsBuckets(deltaBuckets, lsBuckets, cachedBudgets, nowMs) {
@@ -169,12 +173,33 @@ async function handleHookEventInner({
     failClosedOnMissingIdentity: cleanEvent === "Stop" && lsAttempted && !activeEmail && !activeBlindId,
   });
 
-  // Persist non-PII active blind identity whenever LS confirmed a signed-in account so PreToolUse stays 0-network
+  // Read-only local overage check (0 network I/O; skips completely in personal_bypass / unknown_bypass)
+  let effectiveOverageEnabled = null;
+  const boundBlindNorm = String(config.account_blind_id || "").trim().toLowerCase();
+  if (ctx.mode === "family_bound") {
+    const localOvg = detectLocalOverageState({ lsSnapshot, env });
+    if (localOvg.overageEnabled === true) {
+      effectiveOverageEnabled = true;
+    } else if (
+      cleanEvent === "PreToolUse" &&
+      cacheFresh &&
+      cachedIdentity?.mode === "family_bound" &&
+      cachedIdentity?.active_blind_id === boundBlindNorm &&
+      cachedIdentity?.overage_enabled === true
+    ) {
+      effectiveOverageEnabled = true;
+    } else {
+      effectiveOverageEnabled = localOvg.overageEnabled;
+    }
+  }
+
+  // Persist non-PII active blind identity & overage flag ONLY for family_bound (never bleed personal overage into family seat)
   if (lsSnapshot?.accountBlindId) {
     try {
       client.store.saveActiveIdentity({
         active_blind_id: lsSnapshot.accountBlindId,
         mode: ctx.mode,
+        overage_enabled: ctx.mode === "family_bound" ? (lsSnapshot.overageEnabled ?? null) : null,
         detected_at_ms: clockMs(),
       });
     } catch {
@@ -228,11 +253,13 @@ async function handleHookEventInner({
             fetchImpl,
             activeEmail,
             activeBlindId,
+            lsSnapshot,
+            env,
             timeoutMs: hubTimeoutMs,
           })
         ).text;
       } else {
-        msg = formatFcStatus({ config, activeEmail, activeBlindId });
+        msg = formatFcStatus({ config, activeEmail, activeBlindId, overageEnabled: effectiveOverageEnabled });
       }
       return {
         injectSteps: [
@@ -253,7 +280,12 @@ async function handleHookEventInner({
   }
 
   if (cleanEvent === "SessionStart") {
-    const guard = evaluateLocalGuardrail({ config, activeEmail, activeBlindId });
+    const guard = evaluateLocalGuardrail({
+      config,
+      activeEmail,
+      activeBlindId,
+      overageEnabled: effectiveOverageEnabled,
+    });
     if (!guard.allowed) {
       return {
         injectSteps: [
@@ -274,6 +306,7 @@ async function handleHookEventInner({
       activeEmail,
       activeBlindId,
       modelName: input.modelName || "",
+      overageEnabled: effectiveOverageEnabled,
     });
     if (!guard.allowed) {
       return {
@@ -296,6 +329,7 @@ async function handleHookEventInner({
       activeEmail,
       activeBlindId,
       modelName: input.modelName || "",
+      overageEnabled: effectiveOverageEnabled,
     });
     if (!guard.allowed) {
       return {
@@ -328,11 +362,18 @@ async function handleHookEventInner({
       clockMs(),
     );
 
-    if (buckets.length > 0) {
+    const sharedCreditsRemaining =
+      config.shared_credits?.enabled === true && typeof lsSnapshot?.sharedCreditsRemaining === "number"
+        ? lsSnapshot.sharedCreditsRemaining
+        : null;
+
+    if (buckets.length > 0 || effectiveOverageEnabled === true || sharedCreditsRemaining !== null) {
       try {
         await client.syncUsage({
           buckets,
           integrityStatus: "ok",
+          overageEnabled: effectiveOverageEnabled,
+          sharedCreditsRemaining,
           activeEmail,
           activeBlindId,
           timeoutMs: hubTimeoutMs,

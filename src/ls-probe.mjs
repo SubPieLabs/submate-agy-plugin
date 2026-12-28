@@ -14,6 +14,7 @@ import http from "node:http";
 import https from "node:https";
 import { computeAccountBlindId } from "./crypto.mjs";
 import { OutboundPrivacyError, assertSafeOutboundPayload } from "./outbound-auditor.mjs";
+import { extractLsOverageAndCredits } from "./overage-guard.mjs";
 
 export const MAX_LS_RESPONSE_BYTES = 256 * 1024;
 export const POOL_TOTAL_PPM = 1_000_000;
@@ -361,7 +362,14 @@ export async function probeLocalLanguageServer({
   const [statusResp, summaryResp] = await Promise.all([statusPromise, summaryPromise]);
 
   if (!statusResp && !summaryResp) {
-    return { ok: false, signedIn: false, accountBlindId: "", buckets: [] };
+    return {
+      ok: false,
+      signedIn: false,
+      accountBlindId: "",
+      buckets: [],
+      overageEnabled: null,
+      sharedCreditsRemaining: null,
+    };
   }
 
   const userStatus = statusResp?.userStatus ?? null;
@@ -375,11 +383,17 @@ export async function probeLocalLanguageServer({
   }
 
   const buckets = extractSanitizedQuotaBuckets({ userStatus, quotaSummary: summaryResp });
+  const { overageEnabled, sharedCreditsRemaining } = extractLsOverageAndCredits({
+    userStatus,
+    quotaSummary: summaryResp,
+  });
   const result = {
     ok: true,
     signedIn,
     accountBlindId,
     buckets,
+    overageEnabled,
+    sharedCreditsRemaining,
   };
 
   assertSafeOutboundPayload(result, { allowTicketField: false });

@@ -95,6 +95,7 @@ export class PluginStateStore {
       return {
         active_blind_id: typeof parsed.active_blind_id === "string" ? parsed.active_blind_id : "",
         mode: typeof parsed.mode === "string" ? parsed.mode : "",
+        overage_enabled: typeof parsed.overage_enabled === "boolean" ? parsed.overage_enabled : null,
         detected_at_ms: Number(parsed.detected_at_ms || 0),
       };
     } catch {
@@ -102,11 +103,12 @@ export class PluginStateStore {
     }
   }
 
-  saveActiveIdentity({ active_blind_id = "", mode = "", detected_at_ms = Date.now() }) {
-    // Strictly non-PII: stores ONLY 64-hex blind hash & coarse mode (NEVER raw email)
+  saveActiveIdentity({ active_blind_id = "", mode = "", overage_enabled = null, detected_at_ms = Date.now() }) {
+    // Strictly non-PII: stores ONLY 64-hex blind hash, coarse mode & boolean overage switch (NEVER raw email)
     const sanitized = {
       active_blind_id: String(active_blind_id || "").trim().toLowerCase(),
       mode: String(mode || "").trim(),
+      overage_enabled: typeof overage_enabled === "boolean" ? overage_enabled : null,
       detected_at_ms: Math.trunc(Number(detected_at_ms || 0)),
     };
     writeFileAtomic(this.identityPath, `${JSON.stringify(sanitized, null, 2)}\n`, 0o600);

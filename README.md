@@ -32,7 +32,18 @@ An ultra-thin, 100% MIT open-source, zero-dependency Antigravity family-quota gu
    - 本插件运行在 Google 家庭组之上，**不替代也不绕过家庭组邀请**，且严禁读取密码、Cookie、OAuth 令牌、`.vscdb` 或聊天记录。
    - 它只提供 **4 池 `/fc` 实时配额查询（`3P 5h` / `3P 7d` / `Gem 5h` / `Gem 7d`）**、**超额软护栏**、**可选脱敏出口一致性核验（仅上报标签与布尔值，绝不上传原始 IP）**，以及**切回个人号自动 0 字节 `personal_bypass`**。
    - *This plugin sits on top of your Google Family Group—it does not replace or bypass Google invites. It only provides 4-pool `/fc` quota status, local quota guardrails, optional desensitized egress verification (zero raw IP), and automatic 0-byte `personal_bypass` whenever you switch to a personal Google account.*
-3. **运行环境 / Runtime**
+3. **能力边界：自动拦截 vs 人工 / 账单对账（Guardrail Boundary）**
+   - **✅ 插件 + Hub 自动检测与拦截（Auto-Enforced）**：
+     - 4 池个人配额上限、三段弹性与周尾窗放开（如最后 24h 放开 + 留应急底线）；
+     - 可配置防烧积分硬锁安全垫（如官方池余量 `<= 3%–5%` 即本地硬锁）；
+     - 本机超额扣积分开关强检（检测到 `useG1Credits: true` / `Enable AI credit overages` 开启时本地直接拦截，防止误烧全家共享积分）；
+     - 单席设备数上限（Ed25519 绑定防转租）、脱敏出口一致性校验（可选）与影子消耗暗耗取证（抓绕过插件/反代掉血）；
+     - Google 家庭组 12 个月冷却期倒计时提醒与 L1 软停权保护。
+   - **🧾 需人工 / 账单对账（Manual / Billing Reconcile）**：
+     - Google 账号地区与干净小号筛选（进家庭组时由 Google 官方强校，插件遵守 Zero-PII 原则不读账号账单区或扫描进程）；
+     - 外部网页共享积分（如 Flow 月度 25,000 积分）的逐人明细——Hub 可选展示**共享总池参考余量**，具体逐人消耗需成员自律并按账单对账；
+     - 翻车按天比例退款或严重违规清退不退费等结算裁决（由团长/平台结合取证记录人工执行）。
+4. **运行环境 / Runtime**
    - 仅需 **Node.js ≥ 22.5** 与普通用户目录权限（零管理员权限 / 零 `sudo`）。
 
 ---

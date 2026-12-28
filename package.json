@@ -29,9 +29,9 @@
     "README.md"
   ],
   "scripts": {
-    "test": "node --test tests/unit.test.mjs tests/phase2b-hooks-and-sampling.test.mjs",
+    "test": "node --test tests/unit.test.mjs tests/phase2b-hooks-and-sampling.test.mjs tests/overage-guard.test.mjs",
     "test:e2e": "node --test tests/e2e-hub-v2.test.mjs",
-    "test:all": "node --test tests/unit.test.mjs tests/phase2b-hooks-and-sampling.test.mjs tests/e2e-hub-v2.test.mjs",
+    "test:all": "node --test tests/unit.test.mjs tests/phase2b-hooks-and-sampling.test.mjs tests/overage-guard.test.mjs tests/e2e-hub-v2.test.mjs",
     "build:release": "node scripts/build-release.mjs"
   },
   "keywords": [

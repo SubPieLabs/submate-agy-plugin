@@ -7,6 +7,7 @@
 import { HubV2AgentClient, PLUGIN_VERSION } from "./client.mjs";
 import { evaluateLocalGuardrail } from "./guard.mjs";
 import { OutboundPrivacyError, assertSafeOutboundPayload } from "./outbound-auditor.mjs";
+import { detectLocalOverageState } from "./overage-guard.mjs";
 import { evaluateAccountContext } from "./personal-guard.mjs";
 
 const BUCKET_SHORT_LABELS = {
@@ -54,7 +55,7 @@ export function checkNodeVersion(versionStr = process.versions.node) {
   return { ok, current: versionStr, required: ">=22.5.0" };
 }
 
-export function formatFcStatus({ config, activeEmail = "", activeBlindId = "" }) {
+export function formatFcStatus({ config, activeEmail = "", activeBlindId = "", overageEnabled = null }) {
   const ctx = evaluateAccountContext({ config, activeEmail, activeBlindId });
   if (ctx.mode === "unbound") {
     return 'SubMate AGY (/fc): 尚未绑定车队席位。请运行 `submate-agy claim "<submate-agy://claim?...>"` 完成一键入组。';
@@ -72,6 +73,20 @@ export function formatFcStatus({ config, activeEmail = "", activeBlindId = "" })
     `• 状态：${config.access_policy || "unknown"} / ${config.lifecycle_state || "unknown"} · 隐私档：${config.privacy_mode || "zero_pii"}`,
   ];
 
+  const gp = config.guard_policy || null;
+  if (gp) {
+    const floorPct = formatPct(gp.credit_hard_lock_floor_ppm ?? 10_000);
+    const tailH = Math.round(((gp.tail_window_minutes_weekly ?? 720) / 60) * 10) / 10;
+    const ovgText = gp.enforce_no_overages === false
+      ? "不限制超额扣分"
+      : overageEnabled === true
+        ? "⚠ 检测到已开启超额扣积分（已拦截）"
+        : "禁超额扣积分";
+    lines.push(`• 护栏策略：防烧安全垫 ${floorPct} · ${ovgText} · 周尾窗 ${tailH}h`);
+  } else if (overageEnabled === true) {
+    lines.push("• ⚠ 检测到本机已开启超额扣积分（useG1Credits=true），请先关闭以防误烧共享积分");
+  }
+
   const budgets = Array.isArray(config.last_budgets) ? config.last_budgets : [];
   for (const b of budgets) {
     const lbl = BUCKET_SHORT_LABELS[b.bucket_id] || b.bucket_id;
@@ -84,6 +99,14 @@ export function formatFcStatus({ config, activeEmail = "", activeBlindId = "" })
     lines.push(
       `  ${lbl.padEnd(7)} ${bar} 已用 ${formatPct(b.used_estimated_ppm)} / 上限 ${formatPct(b.effective_ceiling_ppm)}${extraTag}${poolRem}${lockTag}`,
     );
+  }
+
+  const sc = config.shared_credits;
+  if (sc && sc.enabled) {
+    const remStr = typeof sc.remaining === "number" ? String(sc.remaining) : "--";
+    const capStr = sc.monthly_cap > 0 ? `/${sc.monthly_cap}` : "";
+    const srcLbl = sc.source === "plugin_probe" ? "插件同步" : sc.source === "organizer_snapshot" ? "团长快照" : "待更新";
+    lines.push(`• ${sc.label || "共享积分池"}（总池参考）：余 ${remStr}${capStr}（${srcLbl} · 网页消耗按账单对账）`);
   }
 
   if (config.last_egress?.enabled) {
@@ -127,6 +150,9 @@ export async function runFcDoctor({
   fetchImpl = globalThis.fetch,
   activeEmail = "",
   activeBlindId = "",
+  lsSnapshot = null,
+  settingsPath = "",
+  env = process.env,
   timeoutMs = 10_000,
 } = {}) {
   const client = new HubV2AgentClient({ stateDir, fetchImpl, requestTimeoutMs: timeoutMs });
@@ -167,7 +193,26 @@ export async function runFcDoctor({
   if (config) {
     const ctx = evaluateAccountContext({ config, activeEmail, activeBlindId });
     checks.push({ name: "account_context", ok: true, detail: `${ctx.mode} (${ctx.reason})` });
-    guardResult = evaluateLocalGuardrail({ config, activeEmail, activeBlindId });
+    const ovg = ctx.mode === "family_bound" ? detectLocalOverageState({ lsSnapshot, settingsPath, env }) : { overageEnabled: null, source: "bypassed" };
+    const enforceNoOverages = config.guard_policy?.enforce_no_overages !== false;
+    if (ctx.mode === "family_bound") {
+      checks.push({
+        name: "overage_switch",
+        ok: !(enforceNoOverages && ovg.overageEnabled === true),
+        detail:
+          ovg.overageEnabled === true
+            ? `ENABLED (${ovg.source}) — turn off Enable AI credit overages / useG1Credits`
+            : ovg.overageEnabled === false
+              ? `disabled (${ovg.source})`
+              : `not enabled locally (${ovg.source})`,
+      });
+    }
+    guardResult = evaluateLocalGuardrail({
+      config,
+      activeEmail,
+      activeBlindId,
+      overageEnabled: ovg.overageEnabled,
+    });
     checks.push({ name: "local_guardrail", ok: guardResult.allowed, detail: `${guardResult.reason}` });
 
     if (ctx.mode === "personal_bypass") {
