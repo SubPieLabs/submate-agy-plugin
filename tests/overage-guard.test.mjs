@@ -347,6 +347,16 @@ test("extractSanitizedPlanTier + /fc doctor pre-invite probe_ready & missing ale
   assert.equal(extractSanitizedPlanTier({ userStatus: { planStatus: { planInfo: { planName: "Google AI Ultra 20x" } } } }), "ultra");
   assert.equal(extractSanitizedPlanTier({ userStatus: { planStatus: { planTier: "Pro Individual" } } }), "pro");
   assert.equal(extractSanitizedPlanTier({ userStatus: { planStatus: { planTier: "Free Starter" } } }), "free");
+  assert.equal(extractSanitizedPlanTier({ userStatus: { planStatus: { planInfo: { teamsTier: "TEAMS_TIER_FREE" } } } }), "free");
+  assert.equal(extractSanitizedPlanTier({ userStatus: { planStatus: { planInfo: { teamsTier: "TEAMS_TIER_PRO" } } } }), "pro");
+  assert.equal(extractSanitizedPlanTier({ userStatus: { planStatus: { planInfo: { teamsTier: "TEAMS_TIER_TEAMS" } } } }), "ultra");
+  assert.equal(extractSanitizedPlanTier({ userStatus: { planStatus: { planInfo: { teamsTier: "TEAMS_TIER_UNSPECIFIED" } } } }), "unknown");
+  assert.equal(extractSanitizedPlanTier({ userStatus: { planStatus: { planTier: "Free (Individual)" } } }), "free");
+  assert.equal(extractSanitizedPlanTier({ userStatus: { planStatus: { planTier: "Standard Free" } } }), "free");
+  assert.equal(
+    extractSanitizedPlanTier({ userStatus: { planStatus: { planInfo: { teamsTier: "TEAMS_TIER_NONE", planName: "Google AI Pro" } } } }),
+    "pro",
+  );
   assert.equal(extractSanitizedPlanTier({ userStatus: { email: "secret@gmail.com" } }), "unknown");
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "submate-agy-doc-ent-"));

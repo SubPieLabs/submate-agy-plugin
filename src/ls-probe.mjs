@@ -45,15 +45,23 @@ export function extractSanitizedPlanTier({ userStatus = null, quotaSummary = nul
   let sawPro = false;
   for (const raw of candidates) {
     if (typeof raw !== "string") continue;
-    const low = raw.trim().toLowerCase();
-    if (!low) continue;
-    if (/\b(ultra|20x|max|enterprise|teams)\b|ultra|20x/.test(low)) {
+    const normalized = raw
+      .trim()
+      .toLowerCase()
+      .replace(/^(?:teams|plan|subscription)[_\-\s]+tier[_\-\s]+/, "")
+      .replace(/[_\-/]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!normalized || normalized === "unspecified" || normalized === "unknown") continue;
+    if (/\b(free|starter|basic|none|expired|unsubscribed)\b/.test(normalized)) {
+      sawFree = true;
+      continue;
+    }
+    if (/\b(ultra|20x|max|enterprise|teams)\b/.test(normalized)) {
       return "ultra";
     }
-    if (/\b(pro|plus|individual|paid|standard)\b/.test(low)) {
+    if (/\b(pro|plus|paid|premium)\b/.test(normalized)) {
       sawPro = true;
-    } else if (/\b(free|starter|basic|none|expired|unsubscribed)\b/.test(low)) {
-      sawFree = true;
     }
   }
   if (sawPro) return "pro";
