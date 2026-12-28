@@ -24,7 +24,9 @@
 2. **`POST /api/v2/agent/usage/sync`** (Ed25519 signed):
    - `car_id`, `account_blind_id`, `client_version`, `integrity_status`
    - `egress_label` (coarse desensitized label ONLY, e.g. `JP-Tokyo` or `region:JP`; raw IPv4/IPv6 is blocked fail-closed by `outbound-auditor.mjs`) and `egress_matched` (`true`/`false`/`null`)
-   - `overage_enabled` *(optional boolean ONLY — `true`/`false` from local `useG1Credits` / LS overage switch check; never reads API keys or settings text)*
+   - `overage_enabled` *(optional boolean ONLY — `true`/`false` from local CLI/Desktop `settings.json` & LS overage switch check; never reads API keys or unrelated settings text)*
+   - `plan_tier` *(optional 4-value coarse enum ONLY — `unknown`, `free`, `pro`, or `ultra`, mapped locally in memory; raw plan strings are discarded immediately)*
+   - `ls_signed_in_bound` *(optional boolean ONLY — `true` exclusively when local loopback LS is signed into the bound family seat; `personal_bypass` transmits 0 bytes)*
    - `shared_credits_remaining` *(optional non-negative integer ONLY — sent exclusively when the car explicitly enables optional shared-credits total tracking)*
    - `buckets[]`: integer `window_reset_at_ms`, `delta_cost_micro_usd`, `delta_tokens`, `step_count`, `official_remaining_ppm`
 3. **`GET /api/v2/agent/budget`** (Ed25519 signed):
@@ -46,5 +48,5 @@ When you switch Antigravity to your personal Google account, `personal-guard.mjs
 
 ## 5. Read-Only Local Sampling (`ls-probe.mjs` & `transcript-meter.mjs`)
 
-- **`ls-probe.mjs` & `overage-guard.mjs`**: Contacts ONLY loopback `127.0.0.1` / `localhost` / `[::1]` (`redirect: "error"`, 256KB max response), discards raw email immediately after `HMAC-SHA256` hashing, and returns ONLY canonical 4-pool `official_remaining_ppm`, `window_reset_at_ms`, boolean `overageEnabled`, and optional integer `sharedCreditsRemaining`. Read-only CLI settings inspection (`~/.gemini/antigravity-cli/settings.json`, `<= 64KB`, rejects symlinks) extracts ONLY boolean `useG1Credits` and never reads `.vscdb`, cookies, API keys, or OAuth tokens.
+- **`ls-probe.mjs` & `overage-guard.mjs`**: Contacts ONLY loopback `127.0.0.1` / `localhost` / `[::1]` (`redirect: "error"`, 256KB max response), discards raw email immediately after `HMAC-SHA256` hashing, and returns ONLY canonical 4-pool `official_remaining_ppm`, `window_reset_at_ms`, 4-value `planTier`, boolean `overageEnabled`, and optional integer `sharedCreditsRemaining`. Read-only settings inspection covers both CLI (`~/.gemini/antigravity-cli/settings.json`, `<= 64KB`) and Desktop IDE (`User/settings.json`, `<= 256KB`, string-safe JSONC, `O_NOFOLLOW`, rejects symlinks), extracting ONLY the allowlisted boolean overage flag and never reading `.vscdb`, cookies, API keys, or OAuth tokens.
 - **`transcript-meter.mjs`**: Opens local JSONL transcripts strictly read-only (`"r"`), rejects symlinks and non-regular files, and extracts ONLY numeric token counts + model pricing bucket (`delta_cost_micro_usd`, `delta_tokens`, `step_count`). Prompt text, responses, tool arguments, and workspace paths are **never** copied, stored, or transmitted.

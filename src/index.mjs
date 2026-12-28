@@ -54,7 +54,9 @@ export {
 export {
   MAX_LS_RESPONSE_BYTES,
   POOL_TOTAL_PPM,
+  VALID_PLAN_TIERS,
   classifyModelToBucketGroup,
+  extractSanitizedPlanTier,
   extractSanitizedQuotaBuckets,
   probeLocalLanguageServer,
   resolveEnvLsConnection,
@@ -68,12 +70,16 @@ export {
   validateHubUrl,
 } from "./outbound-auditor.mjs";
 export {
+  MAX_DESKTOP_SETTINGS_BYTES,
   MAX_SETTINGS_BYTES,
   MAX_SHARED_CREDITS_VALUE,
   detectLocalOverageState,
   extractLsOverageAndCredits,
   inspectCliOverageSetting,
+  inspectDesktopOverageSetting,
   resolveCliSettingsPath,
+  resolveDesktopSettingsPath,
+  stripJsoncCommentsAndTrailingCommas,
 } from "./overage-guard.mjs";
 export { evaluateAccountContext } from "./personal-guard.mjs";
 export { PluginStateStore, resolveStateDir } from "./state-store.mjs";

@@ -36,7 +36,8 @@ An ultra-thin, 100% MIT open-source, zero-dependency Antigravity family-quota gu
    - **✅ 插件 + Hub 自动检测与拦截（Auto-Enforced）**：
      - 4 池个人配额上限、三段弹性与周尾窗放开（如最后 24h 放开 + 留应急底线）；
      - 可配置防烧积分硬锁安全垫（如官方池余量 `<= 3%–5%` 即本地硬锁）；
-     - 本机超额扣积分开关强检（检测到 `useG1Credits: true` / `Enable AI credit overages` 开启时本地直接拦截，防止误烧全家共享积分）；
+     - 本机超额扣积分开关强检（同时覆盖 CLI `settings.json`、Desktop IDE `User/settings.json` JSONC 与本机 LS 探测，检测到 `useG1Credits: true` / `Enable AI credit overages` 开启时本地直接拦截，防止误烧全家共享积分）；
+     - 进组前「先装插件见看板，再发家庭组邀请」预检握手（`probe_ready`）与入组后连续掉权益/疑似封号感知（`entitlement.missing`，仅上报 4 值零 PII 枚举 `plan_tier`）；
      - 单席设备数上限（Ed25519 绑定防转租）、脱敏出口一致性校验（可选）与影子消耗暗耗取证（抓绕过插件/反代掉血）；
      - Google 家庭组 12 个月冷却期倒计时提醒与 L1 软停权保护。
    - **🧾 需人工 / 账单对账（Manual / Billing Reconcile）**：

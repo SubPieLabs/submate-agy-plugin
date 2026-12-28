@@ -18,7 +18,48 @@ import { extractLsOverageAndCredits } from "./overage-guard.mjs";
 
 export const MAX_LS_RESPONSE_BYTES = 256 * 1024;
 export const POOL_TOTAL_PPM = 1_000_000;
+export const VALID_PLAN_TIERS = new Set(["unknown", "free", "pro", "ultra"]);
 const CANONICAL_BUCKETS = new Set(["3p-5h", "3p-weekly", "gemini-5h", "gemini-weekly"]);
+
+/**
+ * Map raw loopback LS plan hints strictly in memory to a 4-value Zero-PII enum (`unknown|free|pro|ultra`).
+ * Raw provider plan names/labels are discarded immediately and NEVER emitted outbound.
+ */
+export function extractSanitizedPlanTier({ userStatus = null, quotaSummary = null } = {}) {
+  const candidates = [
+    userStatus?.planStatus?.planInfo?.planName,
+    userStatus?.planStatus?.planInfo?.teamsTier,
+    userStatus?.planStatus?.planInfo?.tier,
+    userStatus?.planStatus?.planTier,
+    userStatus?.planStatus?.tier,
+    userStatus?.planInfo?.planName,
+    userStatus?.planInfo?.tier,
+    userStatus?.subscriptionTier,
+    userStatus?.planTier,
+    userStatus?.plan_tier,
+    quotaSummary?.planTier,
+    quotaSummary?.plan_tier,
+    quotaSummary?.tier,
+  ];
+  let sawFree = false;
+  let sawPro = false;
+  for (const raw of candidates) {
+    if (typeof raw !== "string") continue;
+    const low = raw.trim().toLowerCase();
+    if (!low) continue;
+    if (/\b(ultra|20x|max|enterprise|teams)\b|ultra|20x/.test(low)) {
+      return "ultra";
+    }
+    if (/\b(pro|plus|individual|paid|standard)\b/.test(low)) {
+      sawPro = true;
+    } else if (/\b(free|starter|basic|none|expired|unsubscribed)\b/.test(low)) {
+      sawFree = true;
+    }
+  }
+  if (sawPro) return "pro";
+  if (sawFree) return "free";
+  return "unknown";
+}
 
 const GET_USER_STATUS_PATH = "/exa.language_server_pb.LanguageServerService/GetUserStatus";
 const RETRIEVE_QUOTA_SUMMARY_PATH = "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary";
@@ -366,6 +407,7 @@ export async function probeLocalLanguageServer({
       ok: false,
       signedIn: false,
       accountBlindId: "",
+      planTier: "unknown",
       buckets: [],
       overageEnabled: null,
       sharedCreditsRemaining: null,
@@ -383,6 +425,7 @@ export async function probeLocalLanguageServer({
   }
 
   const buckets = extractSanitizedQuotaBuckets({ userStatus, quotaSummary: summaryResp });
+  const planTier = extractSanitizedPlanTier({ userStatus, quotaSummary: summaryResp });
   const { overageEnabled, sharedCreditsRemaining } = extractLsOverageAndCredits({
     userStatus,
     quotaSummary: summaryResp,
@@ -391,6 +434,7 @@ export async function probeLocalLanguageServer({
     ok: true,
     signedIn,
     accountBlindId,
+    planTier,
     buckets,
     overageEnabled,
     sharedCreditsRemaining,

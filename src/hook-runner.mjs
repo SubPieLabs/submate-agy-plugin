@@ -366,14 +366,23 @@ async function handleHookEventInner({
       config.shared_credits?.enabled === true && typeof lsSnapshot?.sharedCreditsRemaining === "number"
         ? lsSnapshot.sharedCreditsRemaining
         : null;
+    const lsSignedInBound = Boolean(
+      lsSnapshot?.ok &&
+        lsSnapshot?.signedIn &&
+        lsSnapshot?.accountBlindId &&
+        lsSnapshot.accountBlindId.toLowerCase() === boundBlindNorm,
+    );
+    const planTier = lsSignedInBound ? (lsSnapshot?.planTier || "unknown") : null;
 
-    if (buckets.length > 0 || effectiveOverageEnabled === true || sharedCreditsRemaining !== null) {
+    if (buckets.length > 0 || effectiveOverageEnabled === true || sharedCreditsRemaining !== null || lsSignedInBound) {
       try {
         await client.syncUsage({
           buckets,
           integrityStatus: "ok",
           overageEnabled: effectiveOverageEnabled,
           sharedCreditsRemaining,
+          planTier,
+          lsSignedInBound: lsSnapshot?.ok ? lsSignedInBound : null,
           activeEmail,
           activeBlindId,
           timeoutMs: hubTimeoutMs,

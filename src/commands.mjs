@@ -6,6 +6,7 @@
  */
 import { HubV2AgentClient, PLUGIN_VERSION } from "./client.mjs";
 import { evaluateLocalGuardrail } from "./guard.mjs";
+import { probeLocalLanguageServer, resolveEnvLsConnection } from "./ls-probe.mjs";
 import { OutboundPrivacyError, assertSafeOutboundPayload } from "./outbound-auditor.mjs";
 import { detectLocalOverageState } from "./overage-guard.mjs";
 import { evaluateAccountContext } from "./personal-guard.mjs";
@@ -68,9 +69,18 @@ export function formatFcStatus({ config, activeEmail = "", activeBlindId = "", o
     ].join("\n");
   }
 
+  const entState = String(config.entitlement_state || "unknown");
+  const entText =
+    entState === "probe_ready"
+      ? " · 权益预检：插件已装待发家庭组邀请"
+      : entState === "missing"
+        ? " · ⚠ 权益缺失/疑似掉家庭组或封号，请核查"
+        : config.last_plan_tier && config.last_plan_tier !== "unknown"
+          ? ` · 权益档：${config.last_plan_tier}`
+          : "";
   const lines = [
     `SubMate AGY (/fc) · 车队 ${config.car_id} · ${config.seat_label || `${config.seat_number}号席`} (Epoch #${config.seat_epoch || 1})`,
-    `• 状态：${config.access_policy || "unknown"} / ${config.lifecycle_state || "unknown"} · 隐私档：${config.privacy_mode || "zero_pii"}`,
+    `• 状态：${config.access_policy || "unknown"} / ${config.lifecycle_state || "unknown"} · 隐私档：${config.privacy_mode || "zero_pii"}${entText}`,
   ];
 
   const gp = config.guard_policy || null;
@@ -106,7 +116,11 @@ export function formatFcStatus({ config, activeEmail = "", activeBlindId = "", o
     const remStr = typeof sc.remaining === "number" ? String(sc.remaining) : "--";
     const capStr = sc.monthly_cap > 0 ? `/${sc.monthly_cap}` : "";
     const srcLbl = sc.source === "plugin_probe" ? "插件同步" : sc.source === "organizer_snapshot" ? "团长快照" : "待更新";
-    lines.push(`• ${sc.label || "共享积分池"}（总池参考）：余 ${remStr}${capStr}（${srcLbl} · 网页消耗按账单对账）`);
+    const warnTags = [];
+    if (sc.spike_alert_active) warnTags.push("⚠突降异常");
+    if (sc.low_balance_alert_active) warnTags.push("⚠低余额");
+    const warnStr = warnTags.length ? ` · ${warnTags.join(" ")}` : "";
+    lines.push(`• ${sc.label || "共享积分池"}（总池参考）：余 ${remStr}${capStr}（${srcLbl}${warnStr} · 网页消耗按账单对账）`);
   }
 
   if (config.last_egress?.enabled) {
@@ -152,6 +166,8 @@ export async function runFcDoctor({
   activeBlindId = "",
   lsSnapshot = null,
   settingsPath = "",
+  desktopSettingsPath = "",
+  reportReady = true,
   env = process.env,
   timeoutMs = 10_000,
 } = {}) {
@@ -191,9 +207,30 @@ export async function runFcDoctor({
   let guardResult = null;
 
   if (config) {
-    const ctx = evaluateAccountContext({ config, activeEmail, activeBlindId });
+    let resolvedLs = lsSnapshot;
+    if (!resolvedLs) {
+      const lsConn = resolveEnvLsConnection(env);
+      if (lsConn) {
+        try {
+          resolvedLs = await probeLocalLanguageServer({
+            baseUrl: lsConn.baseUrl,
+            csrfToken: lsConn.csrfToken,
+            carBlindSalt: config.car_blind_salt || "",
+            fetchImpl,
+            timeoutMs: Math.min(timeoutMs, 300),
+          });
+        } catch {
+          resolvedLs = null;
+        }
+      }
+    }
+    const effectiveBlind = activeBlindId || (resolvedLs?.accountBlindId || "");
+    const ctx = evaluateAccountContext({ config, activeEmail, activeBlindId: effectiveBlind });
     checks.push({ name: "account_context", ok: true, detail: `${ctx.mode} (${ctx.reason})` });
-    const ovg = ctx.mode === "family_bound" ? detectLocalOverageState({ lsSnapshot, settingsPath, env }) : { overageEnabled: null, source: "bypassed" };
+    const ovg =
+      ctx.mode === "family_bound"
+        ? detectLocalOverageState({ lsSnapshot: resolvedLs, settingsPath, desktopSettingsPath, env })
+        : { overageEnabled: null, source: "bypassed" };
     const enforceNoOverages = config.guard_policy?.enforce_no_overages !== false;
     if (ctx.mode === "family_bound") {
       checks.push({
@@ -210,7 +247,7 @@ export async function runFcDoctor({
     guardResult = evaluateLocalGuardrail({
       config,
       activeEmail,
-      activeBlindId,
+      activeBlindId: effectiveBlind,
       overageEnabled: ovg.overageEnabled,
     });
     checks.push({ name: "local_guardrail", ok: guardResult.allowed, detail: `${guardResult.reason}` });
@@ -220,7 +257,7 @@ export async function runFcDoctor({
     } else {
       const [healthRes, budgetRes] = await Promise.allSettled([
         client.checkHealth({ timeoutMs }),
-        client.fetchBudget({ activeEmail, activeBlindId, timeoutMs }),
+        client.fetchBudget({ activeEmail, activeBlindId: effectiveBlind, timeoutMs }),
       ]);
       if (healthRes.status === "fulfilled") {
         hubHealth = healthRes.value;
@@ -234,6 +271,51 @@ export async function runFcDoctor({
           name: "ed25519_handshake",
           ok: Boolean(signedHandshake?.ok),
           detail: `car=${signedHandshake?.car_id} seat=#${signedHandshake?.seat_number} epoch=${signedHandshake?.seat_epoch} policy=${signedHandshake?.access_policy}`,
+        });
+
+        const boundNorm = String(config.account_blind_id || "").trim().toLowerCase();
+        const lsSignedInBound = Boolean(
+          resolvedLs?.ok &&
+            resolvedLs?.signedIn &&
+            resolvedLs?.accountBlindId &&
+            resolvedLs.accountBlindId.toLowerCase() === boundNorm,
+        );
+        const planTier = lsSignedInBound ? (resolvedLs?.planTier || "unknown") : "unknown";
+        let entState = String(signedHandshake?.entitlement_state || "unknown");
+        const isHostAuth = Boolean(signedHandshake?.remote_host_fingerprint || config.remote_host_fingerprint);
+        const shouldReportHandshake =
+          reportReady &&
+          !isHostAuth &&
+          signedHandshake?.ok &&
+          (entState !== "active" || lsSignedInBound || ovg.overageEnabled === true);
+        if (shouldReportHandshake) {
+          try {
+            const syncRes = await client.syncUsage({
+              buckets: lsSignedInBound ? (resolvedLs?.buckets || []) : [],
+              integrityStatus: "ok",
+              overageEnabled: ovg.overageEnabled,
+              planTier,
+              lsSignedInBound: resolvedLs?.ok ? lsSignedInBound : false,
+              activeEmail,
+              activeBlindId: effectiveBlind,
+              timeoutMs,
+            });
+            if (syncRes?.entitlement_state) {
+              entState = String(syncRes.entitlement_state);
+            }
+          } catch {
+            // Keep doctor resilient when pre-invite sync is unsupported by older hubs
+          }
+        }
+        checks.push({
+          name: "entitlement_probe",
+          ok: entState !== "missing",
+          detail:
+            entState === "probe_ready"
+              ? `probe_ready (插件已装待发家庭组邀请 · tier=${planTier})`
+              : entState === "missing"
+                ? `missing (连续探测权益缺失/疑似掉家庭组或封号 · tier=${planTier})`
+                : `${entState} (tier=${planTier})`,
         });
       } else {
         const err = budgetRes.reason;

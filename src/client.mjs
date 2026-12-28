@@ -242,6 +242,9 @@ export class HubV2AgentClient {
       key_epoch: res.key_epoch || 1,
       access_policy: "authorized",
       lifecycle_state: "active",
+      remote_host_fingerprint: res.remote_host_fingerprint || "",
+      entitlement_state: res.entitlement_state || "unknown",
+      last_plan_tier: res.last_plan_tier || "unknown",
       guard_policy: res.guard_policy || null,
       shared_credits: res.shared_credits || { enabled: false },
       enforcement_matrix: res.enforcement_matrix || null,
@@ -347,6 +350,9 @@ export class HubV2AgentClient {
         access_policy: res.access_policy ?? config.access_policy,
         lifecycle_state: res.lifecycle_state ?? config.lifecycle_state,
         key_epoch: res.key_epoch ?? config.key_epoch,
+        remote_host_fingerprint: res.remote_host_fingerprint ?? config.remote_host_fingerprint ?? "",
+        entitlement_state: res.entitlement_state ?? config.entitlement_state ?? "unknown",
+        last_plan_tier: res.last_plan_tier ?? config.last_plan_tier ?? "unknown",
         guard_policy: res.guard_policy ?? config.guard_policy ?? null,
         shared_credits: res.shared_credits ?? config.shared_credits ?? { enabled: false },
         enforcement_matrix: res.enforcement_matrix ?? config.enforcement_matrix ?? null,
@@ -366,6 +372,8 @@ export class HubV2AgentClient {
     integrityStatus = "ok",
     overageEnabled = null,
     sharedCreditsRemaining = null,
+    planTier = null,
+    lsSignedInBound = null,
     clientVersion = PLUGIN_VERSION,
     activeEmail = "",
     activeBlindId = "",
@@ -407,6 +415,11 @@ export class HubV2AgentClient {
     const safeDeviceId = validateDeviceId(config.device_id);
     const safeTenantId = validateTenantId(config.tenant_id || "", { allowEmpty: true });
 
+    const cleanPlanTier =
+      typeof planTier === "string" && ["unknown", "free", "pro", "ultra"].includes(planTier.trim().toLowerCase())
+        ? planTier.trim().toLowerCase()
+        : null;
+
     const payload = {
       car_id: safeCarId,
       account_blind_id: safeBlindId,
@@ -415,6 +428,8 @@ export class HubV2AgentClient {
       egress_label: egressResult.egress_label,
       egress_matched: egressResult.egress_matched,
       ...(typeof overageEnabled === "boolean" ? { overage_enabled: overageEnabled } : {}),
+      ...(cleanPlanTier !== null ? { plan_tier: cleanPlanTier } : {}),
+      ...(typeof lsSignedInBound === "boolean" ? { ls_signed_in_bound: lsSignedInBound } : {}),
       ...(config.shared_credits?.enabled === true &&
       typeof sharedCreditsRemaining === "number" &&
       Number.isInteger(sharedCreditsRemaining) &&
@@ -461,10 +476,12 @@ export class HubV2AgentClient {
         seat_epoch: res.seat_epoch ?? config.seat_epoch,
         access_policy: res.access_policy ?? config.access_policy,
         lifecycle_state: res.lifecycle_state ?? config.lifecycle_state,
+        entitlement_state: res.entitlement_state ?? config.entitlement_state ?? "unknown",
+        last_plan_tier: res.last_plan_tier ?? config.last_plan_tier ?? "unknown",
         guard_policy: res.guard_policy ?? config.guard_policy ?? null,
         shared_credits: res.shared_credits ?? config.shared_credits ?? { enabled: false },
         last_budgets: res.budgets ?? config.last_budgets,
-        last_egress: egressResult,
+        last_egress: egressResult.enabled ? egressResult : (config.last_egress ?? egressResult),
         updated_at_ms: this.clockMs(),
       });
       return { ok: true, mode: "family_bound", egress: egressResult, ...res };
